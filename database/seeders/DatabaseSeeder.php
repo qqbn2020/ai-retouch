@@ -4,6 +4,9 @@ namespace Database\Seeders;
 
 use App\Enums\CapabilityCode;
 use App\Models\AiCapability;
+use App\Models\AiProvider;
+use App\Models\AiProviderCapability;
+use App\Models\AiRoutingRule;
 use App\Models\LabelConfig;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -17,6 +20,7 @@ class DatabaseSeeder extends Seeder
     {
         $this->seedRolesAndPermissions();
         $this->seedCapabilities();
+        $this->seedMockProvider();
         $this->seedLabelConfig();
         $this->seedAdmin();
     }
@@ -71,6 +75,59 @@ class DatabaseSeeder extends Seeder
                     'status' => 'active',
                     'default_params' => [],
                     'param_schema' => [],
+                ]
+            );
+        }
+    }
+
+    private function seedMockProvider(): void
+    {
+        $mock = AiProvider::firstOrCreate(
+            ['code' => 'mock'],
+            [
+                'name' => 'Mock 联调供应商',
+                'description' => '用于开发联调的模拟供应商，不产生真实调用',
+                'endpoint' => 'https://mock.local/api',
+                'auth_type' => 'api_key',
+                'env' => 'sandbox',
+                'status' => 'active',
+                'priority' => 100,
+                'retry_times' => 1,
+                'rate_limit_per_minute' => 600,
+                'circuit_breaker_threshold' => 5,
+            ]
+        );
+
+        foreach (CapabilityCode::cases() as $case) {
+            AiProviderCapability::firstOrCreate(
+                [
+                    'ai_provider_id' => $mock->id,
+                    'capability_code' => $case->value,
+                    'model_id' => 'mock-v1',
+                ],
+                [
+                    'model_name' => 'Mock '.$case->label(),
+                    'unit_price' => 0.01,
+                    'status' => 'active',
+                    'quality_score' => 5,
+                ]
+            );
+
+            AiRoutingRule::firstOrCreate(
+                [
+                    'capability_code' => $case->value,
+                    'tenant_id' => null,
+                    'store_id' => null,
+                    'scene' => null,
+                ],
+                [
+                    'strategy' => 'priority',
+                    'rules' => [
+                        ['provider_id' => $mock->id, 'model_id' => 'mock-v1', 'weight' => 100, 'priority' => 1],
+                    ],
+                    'fallback_action' => 'original',
+                    'enabled' => true,
+                    'sort_order' => 0,
                 ]
             );
         }

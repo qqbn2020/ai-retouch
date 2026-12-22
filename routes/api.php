@@ -1,15 +1,18 @@
 <?php
 
+use App\Http\Controllers\Api\AiConfigController;
+use App\Http\Controllers\Api\AiProviderController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CapabilityController;
+use App\Http\Controllers\Api\GatewayController;
 use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
 | API Routes — 四端统一入口
 |--------------------------------------------------------------------------
-| 所有业务接口以 /api 为前缀，Sanctum 鉴权。
-| M1 仅提供认证与能力字典；批次/任务/AI 配置接口在 M2-M4 逐步开放。
+| 所有业务接口以 /api/v1 为前缀，Sanctum 鉴权。
+| M1: 认证与能力字典 / M2: AI 配置与网关 / M3+: 批次与批量修图
 */
 
 Route::prefix('v1')->group(function () {
@@ -26,5 +29,33 @@ Route::prefix('v1')->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::get('/capabilities', [CapabilityController::class, 'index']);
+
+        // AI 网关（修图师可直接调用）
+        Route::post('/gateway/retouch', [GatewayController::class, 'submit']);
+        Route::get('/gateway/tasks/{taskNo}', [GatewayController::class, 'show']);
+
+        // AI 配置（运营后台，权限由 permission 中间件控制）
+        Route::middleware('permission:ai.provider.view')->group(function () {
+            Route::get('/ai/providers', [AiProviderController::class, 'index']);
+            Route::get('/ai/providers/{provider}', [AiProviderController::class, 'show']);
+            Route::post('/ai/providers/{provider}/health-check', [AiProviderController::class, 'healthCheck']);
+            Route::get('/ai/mappings', [AiConfigController::class, 'mappings']);
+            Route::get('/ai/capabilities', [AiConfigController::class, 'capabilities']);
+            Route::get('/ai/routing-rules', [AiConfigController::class, 'routingRules']);
+            Route::get('/ai/presets', [AiConfigController::class, 'presets']);
+        });
+
+        Route::middleware('permission:ai.provider.manage')->group(function () {
+            Route::post('/ai/providers', [AiProviderController::class, 'store']);
+            Route::put('/ai/providers/{provider}', [AiProviderController::class, 'update']);
+            Route::delete('/ai/providers/{provider}', [AiProviderController::class, 'destroy']);
+            Route::post('/ai/mappings', [AiConfigController::class, 'storeMapping']);
+            Route::delete('/ai/mappings/{mapping}', [AiConfigController::class, 'deleteMapping']);
+            Route::put('/ai/capabilities/{capability}', [AiConfigController::class, 'updateCapability']);
+            Route::post('/ai/routing-rules', [AiConfigController::class, 'storeRoutingRule']);
+            Route::put('/ai/routing-rules/{rule}', [AiConfigController::class, 'updateRoutingRule']);
+            Route::delete('/ai/routing-rules/{rule}', [AiConfigController::class, 'deleteRoutingRule']);
+            Route::post('/ai/presets', [AiConfigController::class, 'storePreset']);
+        });
     });
 });

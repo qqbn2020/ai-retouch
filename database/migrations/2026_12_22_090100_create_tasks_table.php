@@ -12,8 +12,8 @@ return new class extends Migration
             $table->id();
             $table->string('task_no', 50)->unique();
             $table->foreignId('tenant_id')->index();
-            $table->foreignId('batch_id')->index();
-            $table->foreignId('image_id')->index();
+            $table->foreignId('batch_id')->nullable()->index()->comment('单图任务可为空');
+            $table->foreignId('image_id')->nullable()->index()->comment('单图任务可为空');
             $table->string('capability_code', 50)->index();
             $table->foreignId('ai_provider_id')->nullable()->index();
             $table->string('model_id', 100)->nullable();

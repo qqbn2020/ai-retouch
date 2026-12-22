@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Enums\TaskStatus;
+use App\Http\Controllers\Controller;
+use App\Models\Task;
+use App\Services\Ai\AiGateway;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class GatewayController extends Controller
+{
+    public function __construct(private readonly AiGateway $gateway) {}
+
+    /** 提交单个修图任务（M3 批量上传会在其上封装批次） */
+    public function submit(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'capability' => 'required|string',
+            'image_url' => 'required|string',
+            'params' => 'sometimes|array',
+            'scene' => 'sometimes|string|nullable',
+            'batch_id' => 'sometimes|integer|nullable',
+            'image_id' => 'sometimes|integer|nullable',
+        ]);
+
+        $user = $request->user();
+        $task = $this->gateway->execute($data['capability'], $data['image_url'], $data['params'] ?? [], [
+            'tenant_id' => $user->tenant_id ?? 0,
+            'store_id' => $user->store_id,
+            'batch_id' => $data['batch_id'] ?? null,
+            'image_id' => $data['image_id'] ?? null,
+            'scene' => $data['scene'] ?? null,
+        ]);
+
+        return response()->json([
+            'task_no' => $task->task_no,
+            'status' => $task->status,
+            'provider_id' => $task->ai_provider_id,
+            'model_id' => $task->model_id,
+            'result_url' => $task->response_summary['result_url'] ?? null,
+            'error' => $task->error_message,
+            'cost' => $task->cost,
+            'duration_ms' => $task->duration_ms,
+        ], $task->status === TaskStatus::Succeeded->value ? 200 : 502);
+    }
+
+    /** 查询任务状态 */
+    public function show(Request $request, string $taskNo): JsonResponse
+    {
+        $task = Task::where('task_no', $taskNo)
+            ->when($request->user()->tenant_id !== null, fn ($q) => $q->where('tenant_id', $request->user()->tenant_id))
+            ->firstOrFail();
+
+        return response()->json([
+            'task_no' => $task->task_no,
+            'capability' => $task->capability_code,
+            'status' => $task->status,
+            'result_url' => $task->response_summary['result_url'] ?? null,
+            'error' => $task->error_message,
+            'retry_count' => $task->retry_count,
+            'cost' => $task->cost,
+            'duration_ms' => $task->duration_ms,
+        ]);
+    }
+}
