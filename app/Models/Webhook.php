@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Webhook extends Model
@@ -20,6 +21,11 @@ class Webhook extends Model
             'events' => 'array',
             'last_triggered_at' => 'datetime',
         ];
+    }
+
+    public function deliveries(): HasMany
+    {
+        return $this->hasMany(WebhookDelivery::class);
     }
 
     public static function subscribersFor(string $event, int $tenantId)

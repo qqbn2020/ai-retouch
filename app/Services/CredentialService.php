@@ -33,6 +33,22 @@ class CredentialService
         }
     }
 
+    /** 通用字符串解密（开放平台 API Secret 等） */
+    public function decryptString(string $encrypted): string
+    {
+        try {
+            return $this->encrypter->decryptString($encrypted);
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    /** 通用字符串加密 */
+    public function encryptString(string $value): string
+    {
+        return $this->encrypter->encryptString($value);
+    }
+
     /** 后台展示用的脱敏视图 */
     public function masked(AiProvider $provider): array
     {

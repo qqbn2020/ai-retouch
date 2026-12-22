@@ -192,6 +192,7 @@ class BatchService
 
         $status = match (true) {
             $total === 0 => BatchStatus::Created->value,
+            $done === 0 && $batch->started_at === null => BatchStatus::Created->value,
             $done < $total => BatchStatus::Processing->value,
             $failed === $total => BatchStatus::Failed->value,
             default => BatchStatus::Completed->value,
@@ -210,8 +211,23 @@ class BatchService
             $updates['finished_at'] = now();
         }
 
+        $justCompleted = $status === BatchStatus::Completed->value
+            && $batch->status !== BatchStatus::Completed->value;
+
         $batch->update($updates);
-        event(new BatchProgressUpdated($batch->refresh(), 'progress'));
+        $fresh = $batch->refresh();
+        event(new BatchProgressUpdated($fresh, 'progress'));
+
+        // 批次完成推送 Webhook（含成功/部分失败）
+        if ($justCompleted) {
+            app(\App\Services\WebhookDispatcher::class)->dispatch('batch.completed', [
+                'batch_no' => $fresh->batch_no,
+                'status' => $fresh->status,
+                'total_images' => (int) $fresh->total_images,
+                'success_images' => (int) $fresh->success_images,
+                'failed_images' => (int) $fresh->failed_images,
+            ], $fresh->tenant_id);
+        }
 
         return $batch;
     }

@@ -5,8 +5,14 @@ use App\Http\Controllers\Api\AiProviderController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BatchController;
 use App\Http\Controllers\Api\CapabilityController;
+use App\Http\Controllers\Api\CustomerAuthController;
+use App\Http\Controllers\Api\CustomerOrderController;
 use App\Http\Controllers\Api\GatewayController;
 use App\Http\Controllers\Api\ImageController;
+use App\Http\Controllers\Api\OpenApiController;
+use App\Http\Controllers\Api\OpenPlatformController;
+use App\Http\Controllers\Api\PaymentCallbackController;
+use App\Http\Middleware\AuthenticateApiClient;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -14,20 +20,53 @@ use Illuminate\Support\Facades\Route;
 | API Routes — 四端统一入口
 |--------------------------------------------------------------------------
 | 所有业务接口以 /api/v1 为前缀，Sanctum 鉴权。
-| M1: 认证与能力字典 / M2: AI 配置与网关 / M3+: 批次与批量修图
+| M1: 认证与能力字典 / M2: AI 配置与网关 / M3: 批次与批量修图
+| M4: 客户交付端 / 支付回调 / 开放平台（AK/SK 签名）
 */
 
 Route::prefix('v1')->group(function () {
     // 公开接口
     Route::post('/auth/login', [AuthController::class, 'login']);
+    // 客户交付端鉴权（独立 guard）
+    Route::post('/customer/auth/send-code', [CustomerAuthController::class, 'sendCode']);
+    Route::post('/customer/auth/login', [CustomerAuthController::class, 'login']);
+    // 支付渠道回调（由渠道服务器调用，自身验签）
+    Route::post('/pay/wechat/notify', [PaymentCallbackController::class, 'wechat']);
+    Route::post('/pay/alipay/notify', [PaymentCallbackController::class, 'alipay']);
+    Route::post('/pay/sandbox/notify', [PaymentCallbackController::class, 'sandbox']);
     Route::get('/health', fn () => response()->json([
         'status' => 'ok',
         'app' => config('app.name'),
         'time' => now()->toISOString(),
     ]));
 
-    // 需鉴权接口
-    Route::middleware('auth:sanctum')->group(function () {
+    // 客户交付端（独立 Customer guard，与员工 token 隔离）
+    Route::middleware('auth:customer')->prefix('customer')->group(function () {
+        Route::post('/auth/logout', [CustomerAuthController::class, 'logout']);
+        Route::get('/auth/me', [CustomerAuthController::class, 'me']);
+        Route::get('/orders', [CustomerOrderController::class, 'index']);
+        Route::post('/orders', [CustomerOrderController::class, 'store']);
+        Route::get('/orders/{order}', [CustomerOrderController::class, 'show']);
+        Route::post('/orders/{order}/pay', [CustomerOrderController::class, 'pay']);
+        Route::post('/batches/{batch}/confirm', [CustomerOrderController::class, 'confirm']);
+        Route::post('/batches/{batch}/revision', [CustomerOrderController::class, 'revision']);
+        Route::post('/batches/{batch}/review', [CustomerOrderController::class, 'review']);
+        Route::get('/notifications', [CustomerOrderController::class, 'notifications']);
+    });
+
+    // 开放平台：AK/SK + HMAC 签名鉴权（M4）
+    Route::middleware('api.client:task.create')->prefix('open/v1')->group(function () {
+        Route::post('/batches', [OpenApiController::class, 'createBatch']);
+    });
+    Route::middleware('api.client:task.read')->prefix('open/v1')->group(function () {
+        Route::get('/capabilities', [OpenApiController::class, 'capabilities']);
+        Route::get('/batches/{batchNo}', [OpenApiController::class, 'batch']);
+        Route::get('/batches/{batchNo}/results', [OpenApiController::class, 'results']);
+        Route::get('/tasks/{taskNo}', [OpenApiController::class, 'task']);
+    });
+
+    // 需鉴权接口（员工身份，staff 中间件兜底防止客户 token 越权）
+    Route::middleware(['auth:sanctum', 'staff'])->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::get('/capabilities', [CapabilityController::class, 'index']);
@@ -89,6 +128,14 @@ Route::prefix('v1')->group(function () {
             Route::put('/ai/routing-rules/{rule}', [AiConfigController::class, 'updateRoutingRule']);
             Route::delete('/ai/routing-rules/{rule}', [AiConfigController::class, 'deleteRoutingRule']);
             Route::post('/ai/presets', [AiConfigController::class, 'storePreset']);
+
+            // 开放平台配置：AK/SK 客户端与 Webhook
+            Route::get('/open/clients', [OpenPlatformController::class, 'clients']);
+            Route::post('/open/clients', [OpenPlatformController::class, 'createClient']);
+            Route::post('/open/clients/{client}/toggle', [OpenPlatformController::class, 'toggleClient']);
+            Route::get('/open/webhooks', [OpenPlatformController::class, 'webhooks']);
+            Route::post('/open/webhooks', [OpenPlatformController::class, 'createWebhook']);
+            Route::get('/open/webhooks/{webhook}/deliveries', [OpenPlatformController::class, 'deliveries']);
         });
     });
 });

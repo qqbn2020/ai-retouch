@@ -31,4 +31,9 @@ class NoGenerator
     {
         return self::generate('P');
     }
+
+    public static function revisionNo(): string
+    {
+        return self::generate('R');
+    }
 }
