@@ -3,8 +3,10 @@
 use App\Http\Controllers\Api\AiConfigController;
 use App\Http\Controllers\Api\AiProviderController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BatchController;
 use App\Http\Controllers\Api\CapabilityController;
 use App\Http\Controllers\Api\GatewayController;
+use App\Http\Controllers\Api\ImageController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -33,6 +35,37 @@ Route::prefix('v1')->group(function () {
         // AI 网关（修图师可直接调用）
         Route::post('/gateway/retouch', [GatewayController::class, 'submit']);
         Route::get('/gateway/tasks/{taskNo}', [GatewayController::class, 'show']);
+
+        // 影楼工作台：批次与批量修图主流程（M3）
+        Route::middleware('permission:batch.view')->group(function () {
+            Route::get('/batches', [BatchController::class, 'index']);
+            Route::get('/batches/{batch}', [BatchController::class, 'show']);
+            Route::get('/batches/{batch}/progress', [BatchController::class, 'progress']);
+            Route::get('/batches/{batch}/results', [BatchController::class, 'results']);
+            Route::get('/batches/{batch}/download', [BatchController::class, 'download']);
+            Route::get('/images/{image}', [ImageController::class, 'show'])->middleware('permission:task.view');
+        });
+
+        Route::middleware('permission:batch.create')->group(function () {
+            Route::post('/batches', [BatchController::class, 'store']);
+            Route::post('/batches/{batch}/images', [BatchController::class, 'addImages']);
+            Route::post('/batches/{batch}/upload', [BatchController::class, 'upload']);
+        });
+
+        Route::middleware('permission:batch.manage')->group(function () {
+            Route::put('/batches/{batch}', [BatchController::class, 'update']);
+            Route::delete('/batches/{batch}', [BatchController::class, 'destroy']);
+            Route::post('/batches/{batch}/start', [BatchController::class, 'start']);
+            Route::post('/batches/{batch}/retry-failed', [BatchController::class, 'retryFailed']);
+            Route::post('/batches/{batch}/review', [BatchController::class, 'review']);
+            Route::post('/images/{image}/review', [ImageController::class, 'review']);
+            Route::post('/images/{image}/note', [ImageController::class, 'note']);
+        });
+
+        Route::middleware('permission:task.retry')->group(function () {
+            Route::post('/images/{image}/retouch', [ImageController::class, 'retouch']);
+            Route::post('/images/{image}/retry', [ImageController::class, 'retry']);
+        });
 
         // AI 配置（运营后台，权限由 permission 中间件控制）
         Route::middleware('permission:ai.provider.view')->group(function () {

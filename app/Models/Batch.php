@@ -13,15 +13,20 @@ class Batch extends Model
 
     protected $fillable = [
         'batch_no', 'tenant_id', 'store_id', 'order_id', 'customer_id',
-        'preset_id', 'name', 'scene', 'capabilities', 'total_images',
-        'success_images', 'failed_images', 'status', 'operator_id', 'delivered_at',
+        'preset_id', 'name', 'scene', 'capabilities', 'params', 'total_images',
+        'success_images', 'failed_images', 'total_tasks', 'success_tasks', 'failed_tasks',
+        'status', 'review_status', 'notes', 'operator_id', 'delivered_at',
+        'started_at', 'finished_at',
     ];
 
     protected function casts(): array
     {
         return [
             'capabilities' => 'array',
+            'params' => 'array',
             'delivered_at' => 'datetime',
+            'started_at' => 'datetime',
+            'finished_at' => 'datetime',
         ];
     }
 

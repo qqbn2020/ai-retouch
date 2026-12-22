@@ -6,7 +6,7 @@
 
 - **M1 ✅** 项目骨架、数据库设计、多租户/RBAC、认证 API
 - **M2 ✅** AI 适配网关、Mock 供应商、路由与主备切换、调用治理、配置管理 API
-- **M3 ⏳** 工作台与批量修图流水线
+- **M3 ✅** 工作台与批量修图流水线（去重建批、链式修图、进度、复核、打包下载、失败重试）
 - **M4 ⏳** 客户交付端与开放平台
 - **M5 ⏳** 合规标识、监控报表与上线
 
@@ -15,6 +15,7 @@
 - [M1 交付说明](README-M1.md)
 - [数据库设计](docs/数据库设计.md)
 - [M2 配置操作手册](docs/M2-配置操作手册.md)
+- [M3 工作台操作手册](docs/M3-工作台操作手册.md)
 
 ## 快速启动
 
@@ -37,7 +38,7 @@ Seeder 会初始化 15 项修图能力、Mock 联调供应商及默认路由规�
 php artisan test
 ```
 
-当前 17 个测试全部通过（48 断言）。
+当前 27 个测试全部通过（含 100 张批量进度验收）。
 
 ## 核心 API
 
@@ -50,3 +51,16 @@ php artisan test
 | GET/POST | `/api/v1/ai/providers` | AI 供应商配置 |
 | GET/POST | `/api/v1/ai/routing-rules` | 路由策略配置 |
 | GET/POST | `/api/v1/ai/mappings` | 模型映射配置 |
+| GET/POST | `/api/v1/batches` | 批次列表 / 创建 |
+| POST | `/api/v1/batches/{id}/images` | 批量录入图片（去重） |
+| POST | `/api/v1/batches/{id}/start` | 启动批次（拆解入队） |
+| GET | `/api/v1/batches/{id}/progress` | 进度统计 |
+| GET | `/api/v1/batches/{id}/download` | 打包下载 ZIP |
+| POST | `/api/v1/batches/{id}/retry-failed` | 失败重试 |
+
+生产环境需启动队列消费者（并发闸门依赖 Redis 跨进程共享）：
+
+```bash
+CACHE_STORE=redis QUEUE_CONNECTION=database \
+php artisan queue:work database --queue=retouch --tries=3 --timeout=300
+```

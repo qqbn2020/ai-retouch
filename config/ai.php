@@ -18,4 +18,16 @@ return [
     'adapters' => [
         'mock' => \App\Services\Ai\MockAdapter::class,
     ],
+
+    /*
+     | 批量流水线参数。
+     | concurrent_per_batch: 单个批次同时处理的图片数上限（由队列 Job 内的闸门控制）。
+     | dedup_scope: 图片去重范围，batch=批内去重，tenant=租户内全局去重。
+     */
+    'batch' => [
+        'concurrency_per_batch' => (int) env('AI_BATCH_CONCURRENCY', 4),
+        'dedup_scope' => env('AI_DEDUP_SCOPE', 'batch'),
+        'job_retry_times' => (int) env('AI_JOB_RETRY', 2),
+        'job_timeout' => (int) env('AI_JOB_TIMEOUT', 300),
+    ],
 ];
