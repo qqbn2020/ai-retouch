@@ -1,0 +1,32 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+class Webhook extends Model
+{
+    use SoftDeletes;
+
+    protected $fillable = [
+        'tenant_id', 'name', 'url', 'secret', 'events', 'status',
+        'retry_times', 'last_triggered_at',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'events' => 'array',
+            'last_triggered_at' => 'datetime',
+        ];
+    }
+
+    public static function subscribersFor(string $event, int $tenantId)
+    {
+        return static::where('tenant_id', $tenantId)
+            ->where('status', 'active')
+            ->whereJsonContains('events', $event)
+            ->get();
+    }
+}
