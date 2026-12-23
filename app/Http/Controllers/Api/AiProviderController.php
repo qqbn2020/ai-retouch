@@ -36,6 +36,7 @@ class AiProviderController extends Controller
                 'concurrency_limit' => $p->concurrency_limit,
                 'circuit_breaker_threshold' => $p->circuit_breaker_threshold,
                 'health_status' => $p->health_status,
+                'protocol_config' => $p->protocol_config,
                 'credentials' => $this->credentials->masked($p),
             ]),
         ]);
@@ -59,6 +60,7 @@ class AiProviderController extends Controller
             'rate_limit_per_minute' => 'sometimes|integer|min:1',
             'concurrency_limit' => 'sometimes|integer|min:1|max:255',
             'circuit_breaker_threshold' => 'sometimes|integer|min:1|max:100',
+            'protocol_config' => 'sometimes|array|nullable',
         ]);
 
         if (isset($data['credentials'])) {
@@ -70,6 +72,42 @@ class AiProviderController extends Controller
         AuditLog::record('ai_provider', 'create', targetType: AiProvider::class, targetId: $provider->id, after: $provider->toArray());
 
         return response()->json(['data' => $provider->refresh(), 'message' => '供应商已创建'], 201);
+    }
+
+    /** 通用 HTTP 适配器协议模板：后台新增真实供应商时可一键载入后修改 */
+    public function protocolTemplate(): JsonResponse
+    {
+        return response()->json(['data' => [
+            'mode' => 'async',
+            'auth' => ['type' => 'api_key', 'header' => 'X-Api-Key'],
+            'headers' => [],
+            'submit' => [
+                'method' => 'POST',
+                'path' => '/v1/retouch/submit',
+                'body' => [
+                    'image_url' => '{{image_url}}',
+                    'capability' => '{{capability}}',
+                    'model' => '{{model_id}}',
+                    'params' => '{{params}}',
+                ],
+                'task_id_path' => 'data.task_id',
+                'status_path' => 'data.status',
+                'result_url_path' => 'data.result_url',
+                'error_path' => 'data.message',
+            ],
+            'query' => [
+                'method' => 'GET',
+                'path' => '/v1/retouch/query/{{task_id}}',
+                'status_path' => 'data.status',
+                'result_url_path' => 'data.result_url',
+                'error_path' => 'data.message',
+            ],
+            'status_map' => [
+                'PENDING' => 'processing', 'RUNNING' => 'processing',
+                'SUCCESS' => 'succeeded', 'FAILED' => 'failed',
+            ],
+            'health' => ['method' => 'GET', 'path' => '/v1/health'],
+        ]]);
     }
 
     public function show(AiProvider $provider): JsonResponse
@@ -98,6 +136,7 @@ class AiProviderController extends Controller
             'rate_limit_per_minute' => 'sometimes|integer|min:1',
             'concurrency_limit' => 'sometimes|integer|min:1|max:255',
             'circuit_breaker_threshold' => 'sometimes|integer|min:1|max:100',
+            'protocol_config' => 'sometimes|array|nullable',
         ]);
 
         $before = $provider->toArray();

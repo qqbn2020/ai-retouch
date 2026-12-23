@@ -30,9 +30,17 @@ class AuditLog extends Model
         ?string $targetType = null,
         ?int $targetId = null,
     ): self {
+        // 注意：客户 guard 下 auth()->id() 会调用 Customer 未实现的 getAuthIdentifier()，
+        // 因此按模型类型安全取值，避免支付回调/客户侧审计写入报错。
+        $user = auth()->user();
+        $isStaff = $user instanceof \App\Models\User;
+        $tenantId = $user instanceof \Illuminate\Database\Eloquent\Model
+            ? $user->getAttribute('tenant_id')
+            : null;
+
         return static::create([
-            'tenant_id' => auth()->user()?->tenant_id,
-            'user_id' => auth()->id(),
+            'tenant_id' => $tenantId,
+            'user_id' => $isStaff ? $user->id : null,
             'module' => $module,
             'action' => $action,
             'target_type' => $targetType,

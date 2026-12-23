@@ -13,7 +13,7 @@ class Batch extends Model
 
     protected $fillable = [
         'batch_no', 'tenant_id', 'store_id', 'order_id', 'customer_id',
-        'preset_id', 'name', 'scene', 'capabilities', 'params', 'total_images',
+        'preset_id', 'service_package_id', 'name', 'scene', 'capabilities', 'params', 'total_images',
         'success_images', 'failed_images', 'total_tasks', 'success_tasks', 'failed_tasks',
         'status', 'review_status', 'notes', 'operator_id', 'delivered_at',
         'started_at', 'finished_at',

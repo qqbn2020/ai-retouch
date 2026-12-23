@@ -27,3 +27,11 @@ dist/
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# 多语言 SDK 与压测/部署产物
+__pycache__/
+*.pyc
+deploy/logs/
+deploy/backups/
+deploy/.env.production
+benchmark/k6-summary.json

@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Task;
 use App\Services\Ai\AiGateway;
 use App\Services\Compliance\AiContentLabeler;
+use App\Services\Compliance\ContentModerationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -15,6 +16,7 @@ class GatewayController extends Controller
     public function __construct(
         private readonly AiGateway $gateway,
         private readonly AiContentLabeler $labeler,
+        private readonly ContentModerationService $moderation,
     ) {}
 
     /** 提交单个修图任务（M3 批量上传会在其上封装批次） */
@@ -30,6 +32,22 @@ class GatewayController extends Controller
         ]);
 
         $user = $request->user();
+
+        $decision = $this->moderation->check($data['image_url'], [
+            'tenant_id' => $user->tenant_id,
+            'image_id' => $data['image_id'] ?? null,
+            'batch_id' => $data['batch_id'] ?? null,
+            'source' => 'workbench',
+            'scene' => $data['scene'] ?? null,
+        ]);
+        if ($decision['decision'] === 'reject') {
+            return response()->json([
+                'message' => '图片未通过内容审核',
+                'labels' => $decision['labels'],
+                'audit_id' => $decision['audit_id'],
+            ], 422);
+        }
+
         $task = $this->gateway->execute($data['capability'], $data['image_url'], $data['params'] ?? [], [
             'tenant_id' => $user->tenant_id ?? 0,
             'store_id' => $user->store_id,

@@ -8,6 +8,7 @@ use App\Services\Ai\AiGateway;
 use App\Services\Batch\BatchConcurrency;
 use App\Services\Batch\BatchService;
 use App\Services\Compliance\AiContentLabeler;
+use App\Services\Compliance\ContentModerationService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -43,9 +44,11 @@ class ProcessImagePipeline implements ShouldQueue
         AiGateway $gateway,
         BatchService $batches,
         BatchConcurrency $concurrency,
+        ?ContentModerationService $moderation = null,
         ?AiContentLabeler $labeler = null,
     ): void {
         $labeler ??= app(AiContentLabeler::class);
+        $moderation ??= app(ContentModerationService::class);
 
         // 并发闸门：超限则延迟重投，避免打爆下游供应商。
         if (! $concurrency->acquire($this->batchId)) {
@@ -62,6 +65,24 @@ class ProcessImagePipeline implements ShouldQueue
         try {
             $batch = $image->batch;
             $image->update(['status' => 'processing']);
+
+            // 原图内容审核前置：命中拦截规则直接失败，疑似内容转人工复核但不阻断生产
+            $decision = $moderation->check($image->original_path, [
+                'tenant_id' => $image->tenant_id,
+                'image_id' => $image->id,
+                'batch_id' => $batch->id,
+                'source' => 'workbench',
+                'scene' => $batch->scene,
+                'mime_type' => $image->mime_type,
+                'size_bytes' => $image->size_bytes,
+            ]);
+
+            if ($decision['decision'] === 'reject') {
+                throw new \RuntimeException('内容审核未通过：'.implode(',', $decision['labels']));
+            }
+            if ($decision['decision'] === 'review') {
+                $image->update(['review_status' => 'pending']);
+            }
 
             $inputUrl = $image->original_path;
             $lastResult = null;

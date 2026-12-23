@@ -4,6 +4,7 @@ namespace App\Services\Payment;
 
 use App\Models\Order;
 use App\Models\Payment;
+use App\Services\Billing\BillingService;
 use App\Services\WebhookDispatcher;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -16,6 +17,7 @@ class PaymentService
     public function __construct(
         private readonly PaymentGatewayFactory $factory,
         private readonly WebhookDispatcher $webhooks,
+        private readonly BillingService $billing,
     ) {}
 
     /** 为订单发起支付，返回拉起参数 */
@@ -92,6 +94,9 @@ class PaymentService
                 'payment_method' => $channel,
                 'paid_at' => now(),
             ]);
+
+            // 付款即开通：按订单快照中的套餐激活订阅并发放额度（幂等）
+            $this->billing->activateFromOrder($order);
 
             $this->webhooks->dispatch('payment.succeeded', [
                 'order_no' => $order->order_no,

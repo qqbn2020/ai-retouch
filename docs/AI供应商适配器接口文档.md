@@ -49,11 +49,12 @@ catch Throwable:
     sleep(retry_backoff_ms * attempt)                    // 指数退避
 ```
 
-**关键约束（务必注意）**：当前网关在 `submit()` 之后**立即调用一次 `query()`，且不检查 `status` 是否为 `pending`**。`query()` 的返回值会直接被当作最终结果写入 `tasks.response_summary` 与 `images.result_path`。因此：
+**网关行为（M5/M6 更新）**：网关在 `submit()` 之后**立即调用一次 `query()`**，且**不校验 `query()` 的 `status` 是否为 `failed`**（非 `processing` 一律走 `finalizeSuccess()` 落库）。因此：
 
-- 若供应商是**异步任务制**（提交返回 `task_id`，稍后才能取结果），适配器必须在 `query()` 内部完成有限轮询，直至 `succeeded` 或超时抛异常；
-- 若供应商是**同步返回制**（提交即返回结果），`submit()` 缓存结果，`query()` 直接返回即可；
-- 长时间任务（>30 秒）建议在 P1 阶段扩展网关支持异步轮询，见第 10.1 节。
+- 若供应商是**同步返回制**（提交即返回结果），`submit()` 缓存结果，`query()` 直接返回即可（`HttpProviderAdapter` 已实现）；
+- 若供应商是**异步任务制**，`query()` 返回 `processing` 时网关会派发 `PollAiTask` 延迟轮询（`AI_POLL_DELAY_SECONDS` / `AI_POLL_MAX_ATTEMPTS`），无需在适配器内部轮询；
+- 返回 `failed` 会被误记为成功，适配器应改为**抛 `\RuntimeException`**，由网关进入重试/降级分支；
+- **M6 起推荐直接使用配置驱动的 `HttpProviderAdapter`**（后台填 `protocol_config`），仅在协议超出模板能力时再按本文编写专用适配器，见 [M6 真实供应商接入指南](M6-真实供应商接入指南.md)。
 
 ---
 
@@ -122,10 +123,10 @@ interface AiProviderAdapter
 | `status` | 网关当前行为 | 适配器应如何处理 |
 |---|---|---|
 | `succeeded` | 标记任务成功，写 `result_url`、成本、用量 | 正常返回 |
-| `failed` | **当前仍会被当作成功落库**（网关未校验 status） | 不要返回 `failed`，应抛异常 |
-| `processing` | **当前仍会被当作成功落库** | 不要返回 `processing`，应在内部轮询至结束或超时抛异常 |
+| `failed` | **仍会被当作成功落库**（网关未校验 status） | 不要返回 `failed`，应抛 `\RuntimeException` |
+| `processing` | 网关派发 `PollAiTask` 延迟轮询，任务保持 `processing` | 可正常返回 `processing`，由轮询 Job 调 `query()` 直至终态 |
 
-> 这是当前实现的明确约束，适配器实现时须遵守。若需网关原生支持异步轮询，见第 10.1 节。
+> `processing` 的网关原生轮询已在 M5 落地（见 10.1）；`failed` 不校验仍是明确约束，专用适配器须抛异常。`HttpProviderAdapter` 已在 query 层做 failed → 异常转换。
 
 ### 3.3 `healthCheck()` — 连通性测试
 
@@ -489,13 +490,9 @@ class VendorXAdapter implements AiProviderAdapter
 
 ## 10. 扩展点与已知限制
 
-### 10.1 长耗时异步任务（P1 建议）
+### 10.1 长耗时异步任务（M5 已实现）
 
-当前 `submit()` + `query()` 在单次调用内完成，链路总耗时受 `timeout_seconds`（默认 30s）与队列 `AI_JOB_TIMEOUT`（默认 300s）约束。若供应商处理需数分钟，建议扩展网关：
-
-- `query()` 返回 `processing` 时，网关将任务状态置为 `processing` 并 dispatch 一个 `PollAiTask` 延迟 Job（如 5 秒后重投），携带 `provider_task_id` 与幂等键；
-- 轮询达到最大次数或超时后走 `degrade()`；
-- 这样可保持 HTTP 与队列 Job 不长时间阻塞，同时支持真正的异步供应商。
+`query()` 返回 `processing` 时，网关把任务置为 `processing` 并派发 `app/Jobs/PollAiTask.php` 延迟 Job（默认 5 秒后重投），携带 `provider_task_id`、能力码、参数与上下文；仍处理中则按 `AI_POLL_DELAY_SECONDS` 继续重投，达到 `AI_POLL_MAX_ATTEMPTS` 或失败时走 `degrade()`，成功时复用网关 `finalizeSuccess()` 统一收尾。配置项见 `config/ai.php` 的 `poll` 段。
 
 ### 10.2 上传型供应商
 
@@ -503,7 +500,7 @@ class VendorXAdapter implements AiProviderAdapter
 
 ### 10.3 并发上限与成本口径
 
-- `ai_providers.concurrency_limit` 字段已建，但网关尚未强制全局并发；目前仅 `BatchConcurrency` 控制单批次并发（默认 4）。P1 可基于 Redis 信号量补齐。
+- `ai_providers.concurrency_limit` 由 `AiProviderConcurrency`（M5 新增）在网关层强制，与 `BatchConcurrency`（批次级）叠加生效；生产须 `CACHE_STORE=redis` 才能跨队列进程共享计数。
 - `usage_logs.cost` 记的是供应商成本（`unit_price`），`charge` 目前恒为 0；对客加价与额度扣减需在 P1 补齐。
 
 ### 10.4 AI 标识合规
@@ -522,6 +519,8 @@ class VendorXAdapter implements AiProviderAdapter
 | `app/Services/Ai/RoutingService.php` | 路由决策 |
 | `app/Services/Ai/CircuitBreaker.php` | 熔断器 |
 | `app/Services/Ai/MockAdapter.php` | Mock 参考实现 |
+| `app/Services/Ai/HttpProviderAdapter.php` | 配置驱动的通用 HTTP 适配器（M6，真实供应商首选） |
+| `docs/M6-真实供应商接入指南.md` | 协议配置字段与接入步骤 |
 | `app/Services/CredentialService.php` | 凭证加解密与脱敏 |
 | `app/Enums/CapabilityCode.php` | 15 项能力编码 |
 | `app/Enums/TaskStatus.php` | 任务状态机 |

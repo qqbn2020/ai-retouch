@@ -6,13 +6,17 @@ use App\Http\Controllers\Api\AiConfigController;
 use App\Http\Controllers\Api\AiProviderController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BatchController;
+use App\Http\Controllers\Api\BillingController;
 use App\Http\Controllers\Api\CapabilityController;
+use App\Http\Controllers\Api\ContentModerationController;
 use App\Http\Controllers\Api\CustomerAuthController;
 use App\Http\Controllers\Api\CustomerOrderController;
 use App\Http\Controllers\Api\GatewayController;
 use App\Http\Controllers\Api\ImageController;
 use App\Http\Controllers\Api\OpenApiController;
 use App\Http\Controllers\Api\OpenPlatformController;
+use App\Http\Controllers\Api\MaterialController;
+use App\Http\Controllers\Api\OrganizationController;
 use App\Http\Controllers\Api\PaymentCallbackController;
 use App\Http\Middleware\AuthenticateApiClient;
 use Illuminate\Support\Facades\Route;
@@ -59,6 +63,9 @@ Route::prefix('v1')->group(function () {
         Route::post('/uploads', [CustomerOrderController::class, 'upload']);
         Route::get('/notifications', [CustomerOrderController::class, 'notifications']);
         Route::get('/batches/{batch}/downloads', [CustomerOrderController::class, 'downloads']);
+        Route::get('/plans', [BillingController::class, 'availablePlans']);
+        Route::get('/templates', [MaterialController::class, 'customerTemplates']);
+        Route::get('/service-packages', [MaterialController::class, 'customerPackages']);
     });
 
     // 开放平台：AK/SK + HMAC 签名鉴权（M4）
@@ -122,6 +129,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/ai/capabilities', [AiConfigController::class, 'capabilities']);
             Route::get('/ai/routing-rules', [AiConfigController::class, 'routingRules']);
             Route::get('/ai/presets', [AiConfigController::class, 'presets']);
+            Route::get('/ai/protocol-template', [AiProviderController::class, 'protocolTemplate']);
         });
 
         Route::middleware('permission:ai.provider.manage')->group(function () {
@@ -156,6 +164,90 @@ Route::prefix('v1')->group(function () {
         Route::middleware('permission:ai.provider.manage')->group(function () {
             Route::get('/admin/label-configs', [AdminComplianceController::class, 'index']);
             Route::put('/admin/label-configs/{labelConfig}', [AdminComplianceController::class, 'update']);
+        });
+
+        // 素材与服务组合（M5 剩余项）
+        Route::prefix('materials')->group(function () {
+            Route::middleware('permission:material.view')->group(function () {
+                Route::get('/templates', [MaterialController::class, 'templates']);
+                Route::get('/packages', [MaterialController::class, 'packages']);
+            });
+            Route::middleware('permission:material.manage')->group(function () {
+                Route::post('/templates/upload', [MaterialController::class, 'uploadTemplate']);
+                Route::post('/templates', [MaterialController::class, 'storeTemplate']);
+                Route::put('/templates/{template}', [MaterialController::class, 'updateTemplate']);
+                Route::delete('/templates/{template}', [MaterialController::class, 'destroyTemplate']);
+                Route::post('/packages', [MaterialController::class, 'storePackage']);
+                Route::put('/packages/{servicePackage}', [MaterialController::class, 'updatePackage']);
+            });
+        });
+
+        // 计费（M5 剩余项）：套餐 / 订阅 / 退款 / 发票 / 对账单
+        Route::prefix('billing')->group(function () {
+            Route::middleware('permission:billing.view')->group(function () {
+                Route::get('/plans', [BillingController::class, 'plans']);
+                Route::get('/subscriptions', [BillingController::class, 'subscriptions']);
+                Route::get('/refunds', [BillingController::class, 'refunds']);
+                Route::get('/invoices', [BillingController::class, 'invoices']);
+                Route::get('/statement', [BillingController::class, 'statement']);
+            });
+            Route::middleware('permission:billing.manage')->group(function () {
+                Route::post('/plans', [BillingController::class, 'storePlan']);
+                Route::put('/plans/{billingPlan}', [BillingController::class, 'updatePlan']);
+                Route::post('/subscriptions', [BillingController::class, 'openSubscription']);
+                Route::post('/refunds', [BillingController::class, 'storeRefund']);
+                Route::post('/refunds/{refund}/approve', [BillingController::class, 'approveRefund']);
+                Route::post('/refunds/{refund}/reject', [BillingController::class, 'rejectRefund']);
+                Route::post('/invoices', [BillingController::class, 'storeInvoice']);
+                Route::post('/invoices/{invoice}/issue', [BillingController::class, 'issueInvoice']);
+            });
+        });
+
+        // 组织与权限（M5 剩余项）：租户 / 门店 / 账号 / RBAC 权限矩阵
+        Route::prefix('org')->group(function () {
+            Route::middleware('permission:tenant.view')->group(function () {
+                Route::get('/tenants', [OrganizationController::class, 'tenants']);
+            });
+            Route::middleware('permission:tenant.manage')->group(function () {
+                Route::post('/tenants', [OrganizationController::class, 'storeTenant']);
+                Route::put('/tenants/{tenant}', [OrganizationController::class, 'updateTenant']);
+            });
+            Route::middleware('permission:store.view')->group(function () {
+                Route::get('/stores', [OrganizationController::class, 'stores']);
+                Route::get('/stores/{store}', [OrganizationController::class, 'showStore']);
+            });
+            Route::middleware('permission:store.manage')->group(function () {
+                Route::post('/stores', [OrganizationController::class, 'storeStore']);
+                Route::put('/stores/{store}', [OrganizationController::class, 'updateStore']);
+                Route::post('/stores/{store}/toggle', [OrganizationController::class, 'toggleStore']);
+            });
+            Route::middleware('permission:user.view')->group(function () {
+                Route::get('/users', [OrganizationController::class, 'users']);
+                Route::get('/roles', [OrganizationController::class, 'roles']);
+                Route::get('/permissions', [OrganizationController::class, 'permissions']);
+            });
+            Route::middleware('permission:user.manage')->group(function () {
+                Route::post('/users', [OrganizationController::class, 'storeUser']);
+                Route::put('/users/{user}', [OrganizationController::class, 'updateUser']);
+                Route::post('/users/{user}/reset-password', [OrganizationController::class, 'resetPassword']);
+                Route::post('/users/{user}/roles', [OrganizationController::class, 'syncUserRoles']);
+            });
+            Route::middleware('permission:role.manage')->group(function () {
+                Route::put('/roles/{role}', [OrganizationController::class, 'updateRole']);
+            });
+        });
+
+        // 内容审核（M5 剩余项）：配置、记录、人工复核
+        Route::middleware('permission:moderation.view')->group(function () {
+            Route::get('/admin/moderation/configs', [ContentModerationController::class, 'configs']);
+            Route::get('/admin/moderation/records', [ContentModerationController::class, 'records']);
+            Route::get('/admin/moderation/stats', [ContentModerationController::class, 'stats']);
+            Route::post('/admin/moderation/check', [ContentModerationController::class, 'check']);
+        });
+        Route::middleware('permission:moderation.manage')->group(function () {
+            Route::post('/admin/moderation/configs', [ContentModerationController::class, 'storeConfig']);
+            Route::put('/admin/moderation/configs/{moderationConfig}', [ContentModerationController::class, 'updateConfig']);
+            Route::post('/admin/moderation/records/{contentAudit}/handle', [ContentModerationController::class, 'handle']);
         });
     });
 });

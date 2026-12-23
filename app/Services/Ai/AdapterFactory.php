@@ -23,10 +23,17 @@ class AdapterFactory
             $adapter = app($binding);
         } else {
             $class = config("ai.adapters.{$provider->code}");
-            if (! $class || ! class_exists($class)) {
-                throw new InvalidArgumentException("供应商 [{$provider->code}] 未注册适配器，请在 config/ai.php 或容器中登记");
+            if ($class && class_exists($class)) {
+                $adapter = app($class);
+            } else {
+                // 未编写专用适配器时，一律走配置驱动的通用 HTTP 适配器
+                if (empty($provider->protocol_config)) {
+                    throw new InvalidArgumentException(
+                        "供应商 [{$provider->code}] 未注册适配器且缺少协议配置，请在后台填写 protocol_config 或在 config/ai.php 登记适配器"
+                    );
+                }
+                $adapter = app(HttpProviderAdapter::class);
             }
-            $adapter = app($class);
         }
 
         if (! $adapter instanceof AiProviderAdapter) {
@@ -36,6 +43,9 @@ class AdapterFactory
         // 让实现 CredentialAware 的适配器拿到解密后的凭证
         if (method_exists($adapter, 'withCredentials')) {
             $adapter->withCredentials($this->credentials->decrypt($provider));
+        }
+        if (method_exists($adapter, 'withProvider')) {
+            $adapter->withProvider($provider);
         }
 
         return $adapter;

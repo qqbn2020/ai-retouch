@@ -22,6 +22,7 @@ class DatabaseSeeder extends Seeder
         $this->seedCapabilities();
         $this->seedMockProvider();
         $this->seedLabelConfig();
+        $this->seedModerationConfig();
         $this->seedAdmin();
     }
 
@@ -37,6 +38,10 @@ class DatabaseSeeder extends Seeder
             'task.view', 'task.retry',
             'order.view', 'order.manage',
             'report.view', 'audit.view',
+            'moderation.view', 'moderation.manage',
+            'billing.view', 'billing.manage',
+            'material.view', 'material.manage',
+            'user.view', 'user.manage', 'role.manage',
         ];
 
         foreach ($permissions as $name) {
@@ -52,6 +57,7 @@ class DatabaseSeeder extends Seeder
             'store.view', 'store.manage', 'batch.view', 'batch.create',
             'batch.manage', 'task.view', 'task.retry',
             'order.view', 'report.view',
+            'moderation.view', 'billing.view', 'material.view',
         ]);
 
         $retoucher = Role::firstOrCreate(['name' => 'retoucher', 'guard_name' => 'web']);
@@ -149,6 +155,33 @@ class DatabaseSeeder extends Seeder
                     'provider_code_field' => 'AIGCProvider',
                     'content_id_field' => 'AIGCContentId',
                 ],
+            ]
+        );
+    }
+
+    private function seedModerationConfig(): void
+    {
+        \App\Models\ModerationConfig::firstOrCreate(
+            ['tenant_id' => null],
+            [
+                'enabled' => true,
+                'mode' => 'local',
+                'auth_type' => 'api_key',
+                'request_template' => ['image_url' => '{{image_url}}', 'scene' => '{{scene}}'],
+                'response_mapping' => [
+                    'decision_path' => 'data.decision',
+                    'score_path' => 'data.score',
+                    'labels_path' => 'data.labels',
+                    'threshold' => 0.8,
+                ],
+                'rules' => [
+                    'blocked_keywords' => [],
+                    'review_keywords' => [],
+                    'allowed_mimes' => ['image/jpeg', 'image/png', 'image/webp', 'image/bmp'],
+                    'max_size_mb' => 50,
+                ],
+                'reject_action' => 'block',
+                'failure_action' => 'review',
             ]
         );
     }

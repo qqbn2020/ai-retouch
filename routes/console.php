@@ -16,3 +16,6 @@ Schedule::command('ai:health-check')->everyFifteenMinutes()->withoutOverlapping(
 
 // 每小时汇总运营指标并执行阈值告警
 Schedule::command('monitor:aggregate')->hourly()->withoutOverlapping(30);
+
+// 每小时同步订阅用量（套餐额度口径）
+Schedule::command('billing:sync-usage')->hourly()->withoutOverlapping(10);

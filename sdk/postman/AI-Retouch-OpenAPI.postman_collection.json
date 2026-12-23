@@ -1,0 +1,76 @@
+{
+  "info": {
+    "name": "AI 修图开放平台 API",
+    "description": "AK/SK + HMAC-SHA256 签名。请在集合变量中配置 base_url、app_key、app_secret。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:8000" },
+    { "key": "app_key", "value": "" },
+    { "key": "app_secret", "value": "" },
+    { "key": "batch_no", "value": "" },
+    { "key": "task_no", "value": "" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const crypto = require('crypto-js');",
+          "const ts = Math.floor(Date.now() / 1000).toString();",
+          "const nonce = Math.random().toString(36).slice(2, 18);",
+          "const body = pm.request.body && pm.request.body.raw ? pm.request.body.raw : '';",
+          "const path = pm.request.url.getPathWithQuery().replace(/^\\//, '');",
+          "const bodyHash = crypto.SHA256(body).toString();",
+          "const canonical = [pm.request.method, path, ts, nonce, bodyHash].join('\\n');",
+          "const signature = crypto.HmacSHA256(canonical, pm.collectionVariables.get('app_secret')).toString();",
+          "pm.request.headers.upsert({ key: 'X-AIGC-Key', value: pm.collectionVariables.get('app_key') });",
+          "pm.request.headers.upsert({ key: 'X-AIGC-Timestamp', value: ts });",
+          "pm.request.headers.upsert({ key: 'X-AIGC-Nonce', value: nonce });",
+          "pm.request.headers.upsert({ key: 'X-AIGC-Signature', value: signature });",
+          "pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "能力字典",
+      "request": { "method": "GET", "url": "{{base_url}}/api/v1/open/v1/capabilities" }
+    },
+    {
+      "name": "创建批次",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v1/open/v1/batches",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"婚纱精修批次\",\n  \"capabilities\": [\"cutout\", \"skin_retouch\"],\n  \"scene\": \"wedding\",\n  \"images\": [\n    { \"original_path\": \"https://oss.example.com/a.jpg\", \"original_name\": \"a.jpg\" }\n  ]\n}",
+          "options": { "raw": { "language": "json" } }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["const r = pm.response.json();", "if (r.batch_no) pm.collectionVariables.set('batch_no', r.batch_no);"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "查询批次进度",
+      "request": { "method": "GET", "url": "{{base_url}}/api/v1/open/v1/batches/{{batch_no}}" }
+    },
+    {
+      "name": "查询批次结果",
+      "request": { "method": "GET", "url": "{{base_url}}/api/v1/open/v1/batches/{{batch_no}}/results" }
+    },
+    {
+      "name": "查询任务状态",
+      "request": { "method": "GET", "url": "{{base_url}}/api/v1/open/v1/tasks/{{task_no}}" }
+    }
+  ]
+}

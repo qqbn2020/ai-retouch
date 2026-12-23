@@ -30,6 +30,69 @@ export const aiApi = {
   updateRoutingRule: (id: number, data: any) => http.put(`/ai/routing-rules/${id}`, data),
   deleteRoutingRule: (id: number) => http.delete(`/ai/routing-rules/${id}`),
   presets: () => http.get('/ai/presets'),
+  protocolTemplate: () => http.get('/ai/protocol-template'),
+  showProvider: (id: number) => http.get(`/ai/providers/${id}`),
+}
+
+// 组织与权限
+export const orgApi = {
+  tenants: () => http.get('/org/tenants'),
+  createTenant: (data: any) => http.post('/org/tenants', data),
+  updateTenant: (id: number, data: any) => http.put(`/org/tenants/${id}`, data),
+  stores: (params = {}) => http.get('/org/stores', { params }),
+  showStore: (id: number) => http.get(`/org/stores/${id}`),
+  createStore: (data: any) => http.post('/org/stores', data),
+  updateStore: (id: number, data: any) => http.put(`/org/stores/${id}`, data),
+  toggleStore: (id: number) => http.post(`/org/stores/${id}/toggle`),
+  users: (params = {}) => http.get('/org/users', { params }),
+  createUser: (data: any) => http.post('/org/users', data),
+  updateUser: (id: number, data: any) => http.put(`/org/users/${id}`, data),
+  resetPassword: (id: number, data: any) => http.post(`/org/users/${id}/reset-password`, data),
+  syncUserRoles: (id: number, data: any) => http.post(`/org/users/${id}/roles`, data),
+  roles: () => http.get('/org/roles'),
+  permissions: () => http.get('/org/permissions'),
+  updateRole: (id: number, data: any) => http.put(`/org/roles/${id}`, data),
+}
+
+// 计费
+export const billingApi = {
+  plans: () => http.get('/billing/plans'),
+  createPlan: (data: any) => http.post('/billing/plans', data),
+  updatePlan: (id: number, data: any) => http.put(`/billing/plans/${id}`, data),
+  subscriptions: () => http.get('/billing/subscriptions'),
+  openSubscription: (data: any) => http.post('/billing/subscriptions', data),
+  refunds: (params = {}) => http.get('/billing/refunds', { params }),
+  createRefund: (data: any) => http.post('/billing/refunds', data),
+  approveRefund: (id: number, data: any = {}) => http.post(`/billing/refunds/${id}/approve`, data),
+  rejectRefund: (id: number) => http.post(`/billing/refunds/${id}/reject`),
+  invoices: (params = {}) => http.get('/billing/invoices', { params }),
+  createInvoice: (data: any) => http.post('/billing/invoices', data),
+  issueInvoice: (id: number, data: any = {}) => http.post(`/billing/invoices/${id}/issue`, data),
+  statement: (params = {}) => http.get('/billing/statement', { params }),
+}
+
+// 素材与服务组合
+export const materialApi = {
+  templates: (params = {}) => http.get('/materials/templates', { params }),
+  uploadTemplate: (form: FormData) => http.post('/materials/templates/upload', form,
+    { headers: { 'Content-Type': 'multipart/form-data' } }),
+  createTemplate: (data: any) => http.post('/materials/templates', data),
+  updateTemplate: (id: number, data: any) => http.put(`/materials/templates/${id}`, data),
+  deleteTemplate: (id: number) => http.delete(`/materials/templates/${id}`),
+  packages: () => http.get('/materials/packages'),
+  createPackage: (data: any) => http.post('/materials/packages', data),
+  updatePackage: (id: number, data: any) => http.put(`/materials/packages/${id}`, data),
+}
+
+// 内容审核
+export const moderationApi = {
+  configs: () => http.get('/admin/moderation/configs'),
+  createConfig: (data: any) => http.post('/admin/moderation/configs', data),
+  updateConfig: (id: number, data: any) => http.put(`/admin/moderation/configs/${id}`, data),
+  records: (params = {}) => http.get('/admin/moderation/records', { params }),
+  handle: (id: number, data: any) => http.post(`/admin/moderation/records/${id}/handle`, data),
+  stats: () => http.get('/admin/moderation/stats'),
+  check: (data: any) => http.post('/admin/moderation/check', data),
 }
 
 // 批次工作台

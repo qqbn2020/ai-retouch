@@ -39,6 +39,7 @@ class BatchController extends Controller
             'order_id' => 'sometimes|integer|nullable',
             'customer_id' => 'sometimes|integer|nullable',
             'preset_id' => 'sometimes|integer|nullable',
+            'service_package_id' => 'sometimes|integer|nullable|exists:service_packages,id',
             'scene' => 'sometimes|string|nullable',
             'capabilities' => 'sometimes|array',
             'capabilities.*' => 'string',

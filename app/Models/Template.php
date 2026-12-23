@@ -18,4 +18,13 @@ class Template extends Model
     {
         return ['config' => 'array'];
     }
+
+    /** 平台公共素材 + 本租户私有素材。 */
+    public static function visibleTo(?int $tenantId)
+    {
+        return static::where('status', 'active')
+            ->where(fn ($q) => $q->whereNull('tenant_id')
+                ->when($tenantId, fn ($w) => $w->orWhere('tenant_id', $tenantId)))
+            ->orderBy('sort_order');
+    }
 }

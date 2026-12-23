@@ -8,8 +8,8 @@
 - **M2 ✅** AI 适配网关、Mock 供应商、路由与主备切换、调用治理、配置管理 API
 - **M3 ✅** 工作台与批量修图流水线（去重建批、链式修图、进度、复核、打包下载、失败重试）
 - **M4 ✅** 客户交付端、双渠道支付、开放平台 API 与 Webhook、UniApp 骨架、PHP SDK
-- **M5 🔶** AI 显式/隐式标识、网关长任务轮询与额度、Scheduler/Webhook 补投/监控告警、运营后台与工作台 Web 前端、真实支付签名与 UniApp 功能补全已完成；内容审核、组织门店/套餐计费管理、多语言 SDK、压测与私有化部署仍待做
-- **待接入** 真实 AI 供应商适配器（需供应商接口文档，详见适配器接口文档）
+- **M5 ✅** AI 显式/隐式标识、网关长任务轮询与额度、Scheduler/Webhook 补投/监控告警、运营后台与工作台 Web 前端、真实支付签名与 UniApp 功能补全
+- **M6 ✅** 配置驱动的通用 HTTP 供应商适配器（后台可配协议即可接入真实第三方 API）、内容审核、组织门店/账号 RBAC、套餐计费与退款发票、素材模板与服务组合、四语言 SDK、压测与私有化部署脚本、后台前端补全
 
 ## 技术栈
 
@@ -23,7 +23,8 @@
 | 合规 | GD 显式水印 + PNG tEXt / JPEG XMP 隐式元数据标识 |
 | 开放平台 | AK/SK + HMAC-SHA256 签名鉴权 + Webhook 签名投递 |
 | 客户端 | 运营后台/工作台 Vue 3 + Element Plus + Vite；客户交付端 UniApp（小程序 + H5） |
-| 测试 | PHPUnit / Laravel Test（内存 SQLite，57 个测试） |
+| 测试 | PHPUnit / Laravel Test（内存 SQLite，83 个测试） |
+| 部署 | Docker Compose（PHP-FPM + Nginx + MySQL + Redis + 队列 + 调度）、备份/恢复脚本 |
 
 ## 系统架构
 
@@ -38,7 +39,7 @@
                        └─→ Webhook 回调（批次完成 / 支付成功）
 ```
 
-- **运营后台**：AI 供应商/能力/模型映射/路由策略配置、任务监控、权限与门店、合规标识、开放平台客户端与 Webhook 管理。
+- **运营后台**：AI 供应商/协议配置/能力/模型映射/路由策略、组织门店与账号权限矩阵、套餐计费与退款发票、素材模板与服务组合、内容审核、任务监控、合规标识、开放平台客户端与 Webhook 管理。
 - **影楼工作台**：批量上传去重、服务组合、单图微调、进度跟踪、原图/结果对比、ZIP 打包、失败重试、人工复核。
 - **客户交付端**：下单支付、进度通知、预览确认、返修申请、收图下载、评价。
 - **开放平台**：供既有系统对接的鉴权、任务/进度/结果接口与 Webhook 回调，附 PHP SDK。
@@ -49,26 +50,29 @@
 app/
 ├── Contracts/          # AiProviderAdapter、PaymentGateway 接口
 ├── Enums/              # 任务/批次状态、能力码、路由策略
-├── Console/Commands/   # Webhook 补投、供应商探活、指标汇总
+├── Console/Commands/   # Webhook 补投、供应商探活、指标汇总、订阅用量同步
 ├── Events/             # BatchProgressUpdated
 ├── Http/
 │   ├── Controllers/Api/# 各端控制器
 │   └── Middleware/     # api.client 签名鉴权、staff 身份兜底
 ├── Jobs/               # ProcessImagePipeline、PollAiTask
-├── Models/             # 24 个业务模型 + Concerns（租户隔离 trait）
+├── Models/             # 31 个业务模型 + Concerns（租户隔离 trait）
 └── Services/
-    ├── Ai/             # 适配器工厂、Mock、路由、熔断、网关、供应商并发
+    ├── Ai/             # 适配器工厂、Mock / 通用 HTTP 适配器、路由、熔断、网关、供应商并发
     ├── Batch/          # 批次服务、并发闸门
-    ├── Compliance/     # AI 内容标识（水印 + 元数据）
+    ├── Billing/        # 套餐订阅、退款、发票、对账单
+    ├── Compliance/     # AI 内容标识（水印 + 元数据）、内容审核
     ├── Payment/        # 微信/支付宝/沙箱适配器、签名验签、支付编排
     └── ...             # 额度、监控、凭证加密、单号、Webhook 分发
-admin-web/              # 运营后台 + 工作台（Vue 3 + Element Plus）
+admin-web/              # 运营后台 + 工作台（Vue 3 + Element Plus，15 个页面）
 client/uni-app/         # 客户交付端（小程序 + H5）
+deploy/                 # Dockerfile、Compose、安装/备份/恢复脚本、生产环境样例
+benchmark/              # k6 与无依赖 Node 并发压测脚本
 docs/                   # 各阶段交付文档
-sdk/php/                # 开放平台 PHP SDK
-database/migrations/    # 31 个迁移
-routes/console.php      # 定时调度
-tests/Feature/          # 12 个功能测试文件
+sdk/                    # PHP / Python / Node.js / Java SDK + Postman 集合
+database/migrations/    # 40 个迁移
+routes/console.php      # 定时调度（4 条）
+tests/Feature/          # 17 个功能测试文件
 ```
 
 ## 快速启动
@@ -92,7 +96,7 @@ Seeder 会初始化 15 项修图能力、Mock 联调供应商及默认路由规�
 php artisan test
 ```
 
-当前 57 个测试全部通过（241 断言），涵盖 AI 标识、网关治理与长任务轮询、额度与并发、调度与告警、批量流水线、支付回调幂等与真实签名验签、开放平台签名鉴权、客户 token 隔离、微信授权登录与签名下载。
+当前 83 个测试全部通过（388 断言），涵盖 AI 标识、网关治理与长任务轮询、额度与并发、调度与告警、批量流水线、支付回调幂等与真实签名验签、开放平台签名鉴权、客户 token 隔离、微信授权登录与签名下载；M6 新增覆盖内容审核（本地规则/第三方映射/人工复核）、通用 HTTP 供应商适配器（同步/异步/网关全链路）、组织门店与 RBAC、套餐订阅退款发票、素材模板与服务组合。
 
 Windows 本机若 `php artisan test` 因 OpenSSL 熵源不可用跳过 3 个支付签名测试，改用 `vendor/bin/phpunit` 独立进程即可全量通过（详见 docs/M5-合规监控与交付说明.md）。
 
@@ -117,6 +121,21 @@ Windows 本机若 `php artisan test` 因 OpenSSL 熵源不可用跳过 3 个支�
 | GET/POST | `/ai/routing-rules` | 路由策略配置 |
 | GET/POST | `/ai/mappings` | 模型映射配置 |
 | GET/POST | `/ai/presets` | 参数预设配置 |
+| GET | `/ai/protocol-template` | 通用 HTTP 适配器协议模板 |
+| PUT | `/ai/providers/{id}` | 保存 `protocol_config` 即接入真实第三方 API |
+
+**组织与计费（员工）**
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET/POST | `/org/tenants`、`/org/stores`、`/org/users` | 租户 / 门店 / 账号管理 |
+| GET | `/org/roles`、`/org/permissions` | 角色与权限矩阵 |
+| PUT | `/org/roles/{id}` | 同步角色权限 |
+| GET/POST | `/billing/plans`、`/billing/subscriptions` | 套餐定义 / 订阅开通 |
+| GET/POST | `/billing/refunds`、`/billing/invoices` | 退款 / 发票（含审批与开具） |
+| GET | `/billing/statement` | 对账单 |
+| GET/POST | `/materials/templates`、`/materials/packages` | 素材模板 / 服务组合 |
+| GET/POST | `/admin/moderation/configs`、`/admin/moderation/records` | 审核配置 / 记录与人工复核 |
 
 **影楼工作台（员工）**
 
@@ -178,7 +197,7 @@ Windows 本机若 `php artisan test` 因 OpenSSL 熵源不可用跳过 3 个支�
 
 ## 合规说明
 
-已按《人工智能生成合成内容标识办法》（2025-09-01 施行）落地双重标识：成品图由 `AiContentLabeler` 添加显式文字水印，并在 PNG `tEXt` / JPEG `APP1 XMP` 写入隐式元数据（属性、服务提供者编码、内容编号）；配置可在运营后台调整，更新留审计日志。内容审核模块尚未实现。同时注意肖像权与个人信息保护，证件照能力严禁用于伪造证件。
+已按《人工智能生成合成内容标识办法》（2025-09-01 施行）落地双重标识：成品图由 `AiContentLabeler` 添加显式文字水印，并在 PNG `tEXt` / JPEG `APP1 XMP` 写入隐式元数据（属性、服务提供者编码、内容编号）；配置可在运营后台调整，更新留审计日志。内容审核模块已落地（`local` / `third_party` / `both` 三种模式，命中拦截、疑似转人工、记录留痕与后台复核），接入客户上传、批量流水线与单图直调。同时注意肖像权与个人信息保护，证件照能力严禁用于伪造证件。
 
 ## 生产部署
 
@@ -192,7 +211,9 @@ php artisan queue:work database --queue=retouch --tries=3 --timeout=300
 # 运营后台：cd admin-web && npm install && npm run build
 ```
 
-上线前还需：关闭支付沙箱并配置商户密钥、接入短信服务、配置小程序 appid 与订阅消息模板、配置 `AI_LABEL_FONT_PATH` 中文字体、`FILESYSTEM_DISK` 换成公网可访问的对象存储、修改默认管理员密码。微信 V3（Native/JSAPI）与支付宝 RSA2 的真实下单与签名验签均已实现，配置好商户参数即可启用；真实 AI 供应商适配器仍需按接口文档开发。
+私有化部署可直接使用 `bash deploy/install.sh`（Docker Compose 一键拉起 app / nginx / mysql / redis / queue / scheduler），备份与恢复见 `deploy/backup.sh`、`deploy/restore.sh`；压测见 `benchmark/README.md`。详见 [M6 私有化部署与压测手册](docs/M6-私有化部署与压测手册.md)。
+
+上线前还需：关闭支付沙箱并配置商户密钥、接入短信服务、配置小程序 appid 与订阅消息模板、配置 `AI_LABEL_FONT_PATH` 中文字体、`FILESYSTEM_DISK` 换成公网可访问的对象存储、修改默认管理员密码。微信 V3（Native/JSAPI）与支付宝 RSA2 的真实下单与签名验签均已实现；真实 AI API 无需写代码，按 [M6 真实供应商接入指南](docs/M6-真实供应商接入指南.md) 在后台填写协议配置即可接入。
 
 ## 文档
 
@@ -204,3 +225,6 @@ php artisan queue:work database --queue=retouch --tries=3 --timeout=300
 - [M4 开放平台开发者文档](docs/M4-开放平台开发者文档.md)
 - [M4 客户交付端与支付手册](docs/M4-客户交付端与支付手册.md)
 - [M5 合规监控与交付说明](docs/M5-合规监控与交付说明.md)
+- [M6 真实供应商接入指南](docs/M6-真实供应商接入指南.md)
+- [M6 私有化部署与压测手册](docs/M6-私有化部署与压测手册.md)
+- [SDK 总览（PHP / Python / Node.js / Java / Postman）](sdk/README.md)

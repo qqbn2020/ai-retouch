@@ -17,6 +17,12 @@
           <el-menu-item index="/ai/providers">AI 供应商</el-menu-item>
           <el-menu-item index="/ai/routing">模型映射与路由</el-menu-item>
           <el-menu-item index="/ai/capabilities">能力字典</el-menu-item>
+          <el-menu-item index="/ai/protocol">供应商协议配置</el-menu-item>
+        </el-menu-item-group>
+        <el-menu-item-group title="组织与计费">
+          <el-menu-item index="/org/organization">组织与权限</el-menu-item>
+          <el-menu-item index="/billing">计费与套餐</el-menu-item>
+          <el-menu-item index="/material/materials">素材与服务组合</el-menu-item>
         </el-menu-item-group>
         <el-menu-item-group title="影楼生产">
           <el-menu-item index="/workbench/batches">批次工作台</el-menu-item>
@@ -24,6 +30,7 @@
         <el-menu-item-group title="对接与合规">
           <el-menu-item index="/open/clients">开放平台</el-menu-item>
           <el-menu-item index="/compliance/labels">AI 标识配置</el-menu-item>
+          <el-menu-item index="/compliance/moderation">内容审核</el-menu-item>
         </el-menu-item-group>
       </el-menu>
     </el-aside>

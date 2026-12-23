@@ -12,7 +12,7 @@ class AiProvider extends Model
 
     protected $fillable = [
         'name', 'code', 'description', 'endpoint', 'auth_type',
-        'credentials_encrypted', 'region', 'env', 'status', 'priority',
+        'credentials_encrypted', 'protocol_config', 'region', 'env', 'status', 'priority',
         'timeout_seconds', 'retry_times', 'rate_limit_per_minute',
         'concurrency_limit', 'circuit_breaker_threshold',
         'last_health_check_at', 'health_status',
@@ -25,6 +25,7 @@ class AiProvider extends Model
         return [
             'last_health_check_at' => 'datetime',
             'status' => 'string',
+            'protocol_config' => 'array',
         ];
     }
 

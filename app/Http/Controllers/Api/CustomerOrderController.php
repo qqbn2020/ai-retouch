@@ -10,6 +10,7 @@ use App\Models\Image;
 use App\Models\Order;
 use App\Models\Review;
 use App\Models\Revision;
+use App\Services\Compliance\ContentModerationService;
 use App\Services\NoGenerator;
 use Illuminate\Support\Facades\Storage;
 use App\Services\Payment\PaymentService;
@@ -18,7 +19,10 @@ use Illuminate\Http\Request;
 
 class CustomerOrderController extends Controller
 {
-    public function __construct(private readonly PaymentService $payments) {}
+    public function __construct(
+        private readonly PaymentService $payments,
+        private readonly ContentModerationService $moderation,
+    ) {}
 
     /** 下单：按张数计费，价格由后台套餐配置或 .env 默认值决定 */
     public function store(Request $request): JsonResponse
@@ -32,11 +36,34 @@ class CustomerOrderController extends Controller
             'capabilities.*' => 'string|max:50',
             'images' => 'sometimes|array|max:100',
             'images.*' => 'string|max:500',
+            'plan_id' => 'sometimes|integer|nullable',
+            'service_package_id' => 'sometimes|integer|nullable',
         ]);
 
         /** @var Customer $customer */
         $customer = $request->user();
-        $unitPrice = (float) config('payment.unit_price', 5.00);
+
+        // 指定套餐时按套餐定价，付款成功回调会自动激活订阅并发放额度
+        $plan = null;
+        if (! empty($data['plan_id'])) {
+            $plan = \App\Models\BillingPlan::visibleTo($customer->tenant_id)->find($data['plan_id']);
+            if (! $plan) {
+                return response()->json(['message' => '套餐不存在或不可购买'], 422);
+            }
+        }
+
+        // 指定服务组合时，把能力组合与场景写入订单快照，供批次创建时展开
+        $package = null;
+        if (! empty($data['service_package_id'])) {
+            $package = \App\Models\ServicePackage::visibleTo($customer->tenant_id)->find($data['service_package_id']);
+            if (! $package) {
+                return response()->json(['message' => '服务组合不存在或不可购买'], 422);
+            }
+        }
+
+        $unitPrice = $plan
+            ? (float) $plan->price
+            : ($package && $package->price > 0 ? (float) $package->price : (float) config('payment.unit_price', 5.00));
         $amount = round($unitPrice * $data['quantity'], 2);
 
         $order = Order::create([
@@ -50,9 +77,15 @@ class CustomerOrderController extends Controller
             'status' => 'pending',
             'snapshot' => [
                 'unit_price' => $unitPrice,
+                'plan_id' => $plan?->id,
+                'plan_code' => $plan?->code,
+                'plan_quota' => $plan?->quota,
+                'service_package_id' => $package?->id,
+                'service_package_code' => $package?->code,
+                'scene' => $package?->scene,
                 'quantity' => $data['quantity'],
                 'service' => $data['service'] ?? null,
-                'capabilities' => $data['capabilities'] ?? [],
+                'capabilities' => $data['capabilities'] ?? $package?->capabilities ?? [],
                 'images' => $data['images'] ?? [],
             ],
             'remark' => $data['remark'] ?? null,
@@ -193,7 +226,31 @@ class CustomerOrderController extends Controller
         $dir = 'customer-uploads/'.$customer->tenant_id.'/'.$customer->id;
         $path = $file->storeAs($dir, $hash.'.'.$file->getClientOriginalExtension());
 
-        return response()->json(['path' => $path, 'url' => Storage::url($path)], 201);
+        // 内容审核前置：命中拦截规则时删除文件并拒绝入库
+        $decision = $this->moderation->check($path, [
+            'tenant_id' => $customer->tenant_id,
+            'customer_id' => $customer->id,
+            'source' => 'customer_upload',
+            'note' => $file->getClientOriginalName(),
+            'mime_type' => $file->getClientMimeType() ?: $file->getMimeType(),
+            'size_bytes' => (int) $file->getSize(),
+        ]);
+
+        if ($decision['decision'] === 'reject') {
+            Storage::delete($path);
+
+            return response()->json([
+                'message' => '图片未通过内容审核，已拦截',
+                'labels' => $decision['labels'],
+                'audit_id' => $decision['audit_id'],
+            ], 422);
+        }
+
+        return response()->json([
+            'path' => $path,
+            'url' => Storage::url($path),
+            'moderation' => $decision['decision'],
+        ], 201);
     }
 
     /** 获取带有效期的成品下载链接 */

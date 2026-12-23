@@ -26,10 +26,14 @@ class BatchService
         $preset = ! empty($data['preset_id'])
             ? Preset::whereKey($data['preset_id'])->first()
             : null;
+        $package = ! empty($data['service_package_id'])
+            ? \App\Models\ServicePackage::whereKey($data['service_package_id'])->first()
+            : null;
 
-        $capabilities = $data['capabilities'] ?? $preset?->capabilities ?? [];
-        $params = $data['params'] ?? $preset?->params ?? [];
-        $scene = $data['scene'] ?? $preset?->scene ?? null;
+        // 优先级：显式传参 > 服务组合 > 参数预设
+        $capabilities = $data['capabilities'] ?? $package?->capabilities ?? $preset?->capabilities ?? [];
+        $params = $data['params'] ?? $package?->params ?? $preset?->params ?? [];
+        $scene = $data['scene'] ?? $package?->scene ?? $preset?->scene ?? null;
 
         return Batch::create([
             'batch_no' => NoGenerator::batchNo(),
@@ -38,6 +42,7 @@ class BatchService
             'order_id' => $data['order_id'] ?? null,
             'customer_id' => $data['customer_id'] ?? null,
             'preset_id' => $preset?->id,
+            'service_package_id' => $package?->id,
             'name' => $data['name'],
             'scene' => $scene,
             'capabilities' => array_values($capabilities),

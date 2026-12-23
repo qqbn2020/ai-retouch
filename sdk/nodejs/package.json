@@ -1,0 +1,14 @@
+{
+  "name": "ai-retouch-sdk",
+  "version": "1.0.0",
+  "description": "AI 修图开放平台 Node.js SDK（AK/SK + HMAC-SHA256 签名）",
+  "type": "module",
+  "main": "src/index.js",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
