@@ -10,6 +10,7 @@
 - **M4 ✅** 客户交付端、双渠道支付、开放平台 API 与 Webhook、UniApp 骨架、PHP SDK
 - **M5 ✅** AI 显式/隐式标识、网关长任务轮询与额度、Scheduler/Webhook 补投/监控告警、运营后台与工作台 Web 前端、真实支付签名与 UniApp 功能补全
 - **M6 ✅** 配置驱动的通用 HTTP 供应商适配器（后台可配协议即可接入真实第三方 API）、内容审核、组织门店/账号 RBAC、套餐计费与退款发票、素材模板与服务组合、四语言 SDK、压测与私有化部署脚本、后台前端补全
+- **M7 ✅** 功能缺口补齐：开放平台 5 个核心接口与幂等键、异步单任务 Job、task.succeeded/task.failed 事件、任务监控/重试/重放/导出、审计日志与用量查询、能力字典增删、批次暂停恢复/优先级/分配、前端 3 页与 SDK 同步
 
 ## 技术栈
 
@@ -23,7 +24,7 @@
 | 合规 | GD 显式水印 + PNG tEXt / JPEG XMP 隐式元数据标识 |
 | 开放平台 | AK/SK + HMAC-SHA256 签名鉴权 + Webhook 签名投递 |
 | 客户端 | 运营后台/工作台 Vue 3 + Element Plus + Vite；客户交付端 UniApp（小程序 + H5） |
-| 测试 | PHPUnit / Laravel Test（内存 SQLite，83 个测试） |
+| 测试 | PHPUnit / Laravel Test（内存 SQLite，88 个测试） |
 | 部署 | Docker Compose（PHP-FPM + Nginx + MySQL + Redis + 队列 + 调度）、备份/恢复脚本 |
 
 ## 系统架构
@@ -55,8 +56,8 @@ app/
 ├── Http/
 │   ├── Controllers/Api/# 各端控制器
 │   └── Middleware/     # api.client 签名鉴权、staff 身份兜底
-├── Jobs/               # ProcessImagePipeline、PollAiTask
-├── Models/             # 31 个业务模型 + Concerns（租户隔离 trait）
+├── Jobs/               # ProcessImagePipeline、PollAiTask、ProcessSingleTask
+├── Models/             # 32 个业务模型 + Concerns（租户隔离 trait）
 └── Services/
     ├── Ai/             # 适配器工厂、Mock / 通用 HTTP 适配器、路由、熔断、网关、供应商并发
     ├── Batch/          # 批次服务、并发闸门
@@ -64,15 +65,15 @@ app/
     ├── Compliance/     # AI 内容标识（水印 + 元数据）、内容审核
     ├── Payment/        # 微信/支付宝/沙箱适配器、签名验签、支付编排
     └── ...             # 额度、监控、凭证加密、单号、Webhook 分发
-admin-web/              # 运营后台 + 工作台（Vue 3 + Element Plus，15 个页面）
+admin-web/              # 运营后台 + 工作台（Vue 3 + Element Plus，18 个页面）
 client/uni-app/         # 客户交付端（小程序 + H5）
 deploy/                 # Dockerfile、Compose、安装/备份/恢复脚本、生产环境样例
 benchmark/              # k6 与无依赖 Node 并发压测脚本
 docs/                   # 各阶段交付文档
 sdk/                    # PHP / Python / Node.js / Java SDK + Postman 集合
-database/migrations/    # 40 个迁移
+database/migrations/    # 43 个迁移
 routes/console.php      # 定时调度（4 条）
-tests/Feature/          # 17 个功能测试文件
+tests/Feature/          # 18 个功能测试文件
 ```
 
 ## 快速启动
@@ -96,7 +97,7 @@ Seeder 会初始化 15 项修图能力、Mock 联调供应商及默认路由规�
 php artisan test
 ```
 
-当前 83 个测试全部通过（388 断言），涵盖 AI 标识、网关治理与长任务轮询、额度与并发、调度与告警、批量流水线、支付回调幂等与真实签名验签、开放平台签名鉴权、客户 token 隔离、微信授权登录与签名下载；M6 新增覆盖内容审核（本地规则/第三方映射/人工复核）、通用 HTTP 供应商适配器（同步/异步/网关全链路）、组织门店与 RBAC、套餐订阅退款发票、素材模板与服务组合。
+当前 88 个测试全部通过（446 断言），涵盖 AI 标识、网关治理与长任务轮询、额度与并发、调度与告警、批量流水线、支付回调幂等与真实签名验签、开放平台签名鉴权、客户 token 隔离、微信授权登录与签名下载；M6 新增覆盖内容审核（本地规则/第三方映射/人工复核）、通用 HTTP 供应商适配器（同步/异步/网关全链路）、组织门店与 RBAC、套餐订阅退款发票、素材模板与服务组合；M7 新增覆盖开放平台上传/单任务/幂等/取消/下载、任务事件、任务监控重试重放导出、审计日志、用量统计、能力字典与批次协作。
 
 Windows 本机若 `php artisan test` 因 OpenSSL 熵源不可用跳过 3 个支付签名测试，改用 `vendor/bin/phpunit` 独立进程即可全量通过（详见 docs/M5-合规监控与交付说明.md）。
 
@@ -123,6 +124,7 @@ Windows 本机若 `php artisan test` 因 OpenSSL 熵源不可用跳过 3 个支�
 | GET/POST | `/ai/presets` | 参数预设配置 |
 | GET | `/ai/protocol-template` | 通用 HTTP 适配器协议模板 |
 | PUT | `/ai/providers/{id}` | 保存 `protocol_config` 即接入真实第三方 API |
+| POST/DELETE | `/ai/capabilities`、`/ai/capabilities/{id}` | 能力字典新增 / 删除 |
 
 **组织与计费（员工）**
 
@@ -149,6 +151,8 @@ Windows 本机若 `php artisan test` 因 OpenSSL 熵源不可用跳过 3 个支�
 | GET | `/batches/{id}/results` | 结果列表 |
 | GET | `/batches/{id}/download` | 打包下载 ZIP |
 | POST | `/batches/{id}/retry-failed` | 失败重试 |
+| POST | `/batches/{id}/pause`、`/resume`、`/priority`、`/assign` | 暂停 / 恢复 / 优先级 / 分配 |
+| GET | `/usage/summary` | 本店额度、消耗明细与成本统计 |
 | POST | `/images/{id}/retouch` | 单图微调 |
 | POST | `/images/{id}/review` | 复核 |
 
@@ -181,11 +185,16 @@ Windows 本机若 `php artisan test` 因 OpenSSL 熵源不可用跳过 3 个支�
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
+| POST | `/open/v1/images` | 上传图片资产（返回 image_id） |
 | POST | `/open/v1/batches` | 创建修图批次 |
+| POST | `/open/v1/tasks` | 创建单任务（异步，支持幂等键） |
+| POST | `/open/v1/tasks/{no}/cancel` | 取消排队任务 |
 | GET | `/open/v1/capabilities` | 能力字典 |
 | GET | `/open/v1/batches/{no}` | 批次详情 |
 | GET | `/open/v1/batches/{no}/results` | 结果列表 |
 | GET | `/open/v1/tasks/{no}` | 任务详情 |
+| GET | `/open/v1/quota` | 额度查询 |
+| GET | `/open/v1/results/{id}/download` | 签名成品下载链接 |
 
 **运营监控与合规配置（员工）**
 
@@ -193,6 +202,9 @@ Windows 本机若 `php artisan test` 因 OpenSSL 熵源不可用跳过 3 个支�
 |---|---|---|
 | GET | `/admin/dashboard` | 看板指标快照 |
 | GET/POST | `/admin/alerts`、`/admin/alerts/check` | 告警列表 / 手动检查 |
+| GET | `/admin/tasks`、`/admin/tasks/export` | 任务监控列表 / CSV 导出 |
+| POST | `/admin/tasks/{id}/retry`、`/replay` | 手动重试 / 任务重放 |
+| GET | `/admin/audit-logs` | 操作审计日志 |
 | GET/PUT | `/admin/label-configs`、`/admin/label-configs/{id}` | AI 标识配置 |
 
 ## 合规说明
@@ -205,7 +217,7 @@ Windows 本机若 `php artisan test` 因 OpenSSL 熵源不可用跳过 3 个支�
 
 ```bash
 CACHE_STORE=redis QUEUE_CONNECTION=database \
-php artisan queue:work database --queue=retouch --tries=3 --timeout=300
+php artisan queue:work database --queue=retouch_high,retouch --tries=3 --timeout=300
 
 # 系统 cron：* * * * * php artisan schedule:run
 # 运营后台：cd admin-web && npm install && npm run build
@@ -227,4 +239,5 @@ php artisan queue:work database --queue=retouch --tries=3 --timeout=300
 - [M5 合规监控与交付说明](docs/M5-合规监控与交付说明.md)
 - [M6 真实供应商接入指南](docs/M6-真实供应商接入指南.md)
 - [M6 私有化部署与压测手册](docs/M6-私有化部署与压测手册.md)
+- [M7 功能缺口核查与补齐说明](docs/M7-缺口补齐说明.md)
 - [SDK 总览（PHP / Python / Node.js / Java / Postman）](sdk/README.md)

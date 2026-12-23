@@ -90,6 +90,36 @@ public class AiRetouchClient {
         return request("GET", "/api/v1/open/v1/tasks/" + encode(taskNo), null);
     }
 
+    /** 上传图片资产（image_base64 或 image_url），返回 image_id */
+    public Map<String, Object> uploadImage(Map<String, Object> body) {
+        return request("POST", "/api/v1/open/v1/images", body);
+    }
+
+    /** 创建单张任务；idempotencyKey 非空时附带 X-AIGC-Idempotency-Key */
+    public Map<String, Object> createTask(String capability, Map<String, Object> options, String idempotencyKey) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("capability", capability);
+        if (options != null) body.putAll(options);
+        Map<String, String> headers = null;
+        if (idempotencyKey != null && !idempotencyKey.isEmpty()) {
+            headers = new HashMap<>();
+            headers.put("X-AIGC-Idempotency-Key", idempotencyKey);
+        }
+        return request("POST", "/api/v1/open/v1/tasks", body, headers);
+    }
+
+    public Map<String, Object> cancelTask(String taskNo) {
+        return request("POST", "/api/v1/open/v1/tasks/" + encode(taskNo) + "/cancel", null);
+    }
+
+    public Map<String, Object> quota() {
+        return request("GET", "/api/v1/open/v1/quota", null);
+    }
+
+    public Map<String, Object> resultDownload(long imageId) {
+        return request("GET", "/api/v1/open/v1/results/" + imageId + "/download", null);
+    }
+
     /** Webhook 验签：HMAC_SHA256(secret, timestamp + rawBody)，5 分钟窗口。 */
     public boolean verifyWebhook(String rawBody, String timestamp, String signature) {
         try {
@@ -107,6 +137,10 @@ public class AiRetouchClient {
     // ---------------- 签名请求 ----------------
 
     private Map<String, Object> request(String method, String path, Map<String, Object> body) {
+        return request(method, path, body, null);
+    }
+
+    private Map<String, Object> request(String method, String path, Map<String, Object> body, Map<String, String> extraHeaders) {
         try {
             String payload = body == null ? "" : mapper.writeValueAsString(body);
             String timestamp = String.valueOf(System.currentTimeMillis() / 1000);
@@ -127,6 +161,10 @@ public class AiRetouchClient {
                     .header("X-AIGC-Signature", signature)
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json");
+
+            if (extraHeaders != null) {
+                extraHeaders.forEach(builder::header);
+            }
 
             if ("GET".equals(method)) {
                 builder.GET();

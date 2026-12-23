@@ -71,6 +71,61 @@
     {
       "name": "查询任务状态",
       "request": { "method": "GET", "url": "{{base_url}}/api/v1/open/v1/tasks/{{task_no}}" }
+    },
+    {
+      "name": "上传图片",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v1/open/v1/images",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"image_url\": \"https://oss.example.com/a.jpg\",\n  \"filename\": \"a.jpg\"\n}",
+          "options": { "raw": { "language": "json" } }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["const r = pm.response.json();", "if (r.image_id) pm.collectionVariables.set('image_id', r.image_id);"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "创建单任务（幂等）",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-AIGC-Idempotency-Key", "value": "{{$guid}}" }],
+        "url": "{{base_url}}/api/v1/open/v1/tasks",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"capability\": \"cutout\",\n  \"image_id\": {{image_id}},\n  \"params\": { \"strength\": 0.8 }\n}",
+          "options": { "raw": { "language": "json" } }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["const r = pm.response.json();", "if (r.task_no) pm.collectionVariables.set('task_no', r.task_no);"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "取消任务",
+      "request": { "method": "POST", "url": "{{base_url}}/api/v1/open/v1/tasks/{{task_no}}/cancel" }
+    },
+    {
+      "name": "额度查询",
+      "request": { "method": "GET", "url": "{{base_url}}/api/v1/open/v1/quota" }
+    },
+    {
+      "name": "结果下载链接",
+      "request": { "method": "GET", "url": "{{base_url}}/api/v1/open/v1/results/{{image_id}}/download" }
     }
   ]
 }

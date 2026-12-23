@@ -12,6 +12,8 @@
         <el-menu-item-group title="运营总览">
           <el-menu-item index="/dashboard">运营看板</el-menu-item>
           <el-menu-item index="/monitor/alerts">告警与通知</el-menu-item>
+          <el-menu-item index="/monitor/tasks">任务监控</el-menu-item>
+          <el-menu-item index="/monitor/audit">操作审计</el-menu-item>
         </el-menu-item-group>
         <el-menu-item-group title="AI 配置">
           <el-menu-item index="/ai/providers">AI 供应商</el-menu-item>
@@ -26,6 +28,7 @@
         </el-menu-item-group>
         <el-menu-item-group title="影楼生产">
           <el-menu-item index="/workbench/batches">批次工作台</el-menu-item>
+          <el-menu-item index="/workbench/usage">用量与成本</el-menu-item>
         </el-menu-item-group>
         <el-menu-item-group title="对接与合规">
           <el-menu-item index="/open/clients">开放平台</el-menu-item>

@@ -9,6 +9,7 @@ use App\Models\Task;
 use App\Models\UsageLog;
 use App\Services\NoGenerator;
 use App\Services\QuotaService;
+use App\Services\WebhookDispatcher;
 use Illuminate\Support\Facades\RateLimiter;
 use Throwable;
 
@@ -24,6 +25,7 @@ class AiGateway
         private readonly CircuitBreaker $breaker,
         private readonly AiProviderConcurrency $concurrency,
         private readonly QuotaService $quotas,
+        private readonly WebhookDispatcher $webhooks,
     ) {}
 
     /**
@@ -52,10 +54,26 @@ class AiGateway
             'idempotency_key' => NoGenerator::generate('IDEM'),
         ]);
 
-        $task->update(['status' => TaskStatus::Queued->value]);
+        return $this->executeTask($task, $capabilityCode, $imageUrl, $params, $context);
+    }
+
+    /**
+     * 在已有任务记录上执行（开放平台异步 Job、后台重试/重放复用）。
+     * 与 execute() 共用全部治理逻辑，区别仅在于不新建 Task。
+     */
+    public function executeTask(
+        Task $task,
+        string $capabilityCode,
+        string $imageUrl,
+        array $params,
+        array $context,
+    ): Task {
+        $tenantId = (int) ($context['tenant_id'] ?? $task->tenant_id);
+
+        $task->update(['status' => TaskStatus::Queued->value, 'queued_at' => now()]);
 
         if (! $this->quotas->check($tenantId)) {
-            return $this->degrade($task, '租户额度已用尽或已停用', $tenantId);
+            return $this->degrade($task, '租户额度已用尽或已停用', $tenantId, $imageUrl);
         }
 
         $candidates = $this->routing->candidates(
@@ -66,7 +84,7 @@ class AiGateway
         );
 
         if (empty($candidates)) {
-            return $this->degrade($task, '无可用供应商', $tenantId);
+            return $this->degrade($task, '无可用供应商', $tenantId, $imageUrl);
         }
 
         $startedAt = microtime(true);
@@ -112,7 +130,7 @@ class AiGateway
             }
         }
 
-        return $this->degrade($task, $lastError ?: '所有候选供应商均失败', $tenantId);
+        return $this->degrade($task, $lastError ?: '所有候选供应商均失败', $tenantId, $imageUrl);
     }
 
     /** 对单个候选执行重试，成功返回结果数组，失败返回 null。 */
@@ -222,6 +240,7 @@ class AiGateway
 
         $this->recordUsage($task, $tenantId, $context, $mapping, $durationMs, true);
         $this->quotas->consume($tenantId);
+        $this->webhooks->dispatch('task.succeeded', $this->taskWebhookPayload($task, $context), $tenantId);
     }
 
     private function acquireRateLimit(AiProvider $provider): bool
@@ -248,16 +267,51 @@ class AiGateway
         ]);
     }
 
-    public function degrade(Task $task, string $reason, int $tenantId): Task
+    public function degrade(Task $task, string $reason, int $tenantId, ?string $imageUrl = null): Task
     {
         $action = $this->routing->fallbackAction($task->capability_code, $tenantId);
+
+        $summary = ['fallback_action' => $action];
+        // 降级为「返回原图」：把原图地址写入结果摘要，供交付侧兜底取用
+        if ($action === 'original' && $imageUrl) {
+            $summary['result_url'] = $imageUrl;
+        }
+        // 降级为「人工处理」：把关联图片标记为待复核
+        if ($action === 'manual' && $task->image_id) {
+            \App\Models\Image::where('id', $task->image_id)->update(['review_status' => 'pending']);
+        }
 
         $task->update([
             'status' => TaskStatus::Failed->value,
             'error_message' => $reason,
-            'response_summary' => ['fallback_action' => $action],
+            'response_summary' => $summary,
+            'finished_at' => now(),
         ]);
 
-        return $task->refresh();
+        $fresh = $task->refresh();
+        $this->webhooks->dispatch('task.failed', $this->taskWebhookPayload($fresh, [], $reason), $tenantId);
+
+        return $fresh;
+    }
+
+    /** Webhook 事件载荷（不含密钥、完整请求体等敏感字段）。 */
+    private function taskWebhookPayload(Task $task, array $context = [], ?string $error = null): array
+    {
+        return [
+            'task_no' => $task->task_no,
+            'capability_code' => $task->capability_code,
+            'status' => $task->status,
+            'batch_no' => $context['batch_no'] ?? $task->batch?->batch_no,
+            'image_id' => $task->image_id,
+            'provider_id' => $task->ai_provider_id,
+            'model_id' => $task->model_id,
+            'result_url' => $task->response_summary['result_url'] ?? null,
+            'fallback_action' => $task->response_summary['fallback_action'] ?? null,
+            'cost' => (float) $task->cost,
+            'duration_ms' => $task->duration_ms,
+            'retry_count' => (int) $task->retry_count,
+            'error' => $error ?? $task->error_message,
+            'finished_at' => $task->finished_at?->toISOString(),
+        ];
     }
 }

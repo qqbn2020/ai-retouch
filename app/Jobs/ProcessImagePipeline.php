@@ -50,6 +50,12 @@ class ProcessImagePipeline implements ShouldQueue
         $labeler ??= app(AiContentLabeler::class);
         $moderation ??= app(ContentModerationService::class);
 
+        // 暂停中的批次：延迟重投，不占用并发槽位，恢复后自动继续
+        if (\App\Models\Batch::whereKey($this->batchId)->value('paused_at')) {
+            $this->release(10);
+            return;
+        }
+
         // 并发闸门：超限则延迟重投，避免打爆下游供应商。
         if (! $concurrency->acquire($this->batchId)) {
             $this->release(10);

@@ -46,6 +46,13 @@ return [
     ],
 
     /*
+     | 开放平台附加参数。
+     */
+    'open' => [
+        'download_ttl_minutes' => (int) env('AI_OPEN_DOWNLOAD_TTL', 30),
+    ],
+
+    /*
      | 批量流水线参数。
      | concurrent_per_batch: 单个批次同时处理的图片数上限（由队列 Job 内的闸门控制）。
      | dedup_scope: 图片去重范围，batch=批内去重，tenant=租户内全局去重。

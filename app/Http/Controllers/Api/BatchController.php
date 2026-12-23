@@ -243,6 +243,66 @@ class BatchController extends Controller
         return response()->json(['retried' => $count]);
     }
 
+    /** 暂停批次：队列中该批次的待执行 Job 会延迟重投 */
+    public function pause(Request $request, Batch $batch): JsonResponse
+    {
+        $this->authorizeTenant($batch, $request);
+        $batch->update(['paused_at' => now()]);
+        \App\Models\AuditLog::record('batch', 'pause', null, ['paused_at' => (string) $batch->paused_at], 'batch', $batch->id);
+
+        return response()->json(['status' => $batch->status, 'paused_at' => $batch->paused_at]);
+    }
+
+    /** 恢复批次 */
+    public function resume(Request $request, Batch $batch): JsonResponse
+    {
+        $this->authorizeTenant($batch, $request);
+        $batch->update(['paused_at' => null]);
+        \App\Models\AuditLog::record('batch', 'resume', null, ['paused_at' => null], 'batch', $batch->id);
+
+        return response()->json(['status' => $batch->status, 'paused_at' => null]);
+    }
+
+    /** 调整优先级（数值越小越优先），高优先级批次进入 retouch_high 队列 */
+    public function priority(Request $request, Batch $batch): JsonResponse
+    {
+        $this->authorizeTenant($batch, $request);
+        $data = $request->validate(['priority' => 'required|integer|min:1|max:255']);
+        $before = ['priority' => (int) $batch->priority];
+        $batch->update($data);
+        \App\Models\AuditLog::record('batch', 'priority', $before, $data, 'batch', $batch->id);
+
+        return response()->json(['priority' => (int) $batch->priority, 'queue' => $batch->priority <= 20 ? 'retouch_high' : 'retouch']);
+    }
+
+    /** 分配批次给修图师（审核流入口） */
+    public function assign(Request $request, Batch $batch): JsonResponse
+    {
+        $this->authorizeTenant($batch, $request);
+        $data = $request->validate([
+            'assigned_to' => 'required|exists:users,id',
+            'note' => 'sometimes|string|nullable|max:500',
+        ]);
+
+        $assignee = \App\Models\User::findOrFail($data['assigned_to']);
+        abort_if($request->user()->tenant_id !== null
+            && (int) $assignee->tenant_id !== (int) $request->user()->tenant_id, 404);
+
+        $before = ['assigned_to' => $batch->assigned_to ? (int) $batch->assigned_to : null];
+        $batch->update([
+            'assigned_to' => $assignee->id,
+            'notes' => $data['note'] ?? $batch->notes,
+        ]);
+
+        \App\Models\AuditLog::record('batch', 'assign', $before, ['assigned_to' => $assignee->id], 'batch', $batch->id);
+
+        return response()->json([
+            'assigned_to' => $assignee->id,
+            'assigned_name' => $assignee->name,
+            'notes' => $batch->notes,
+        ]);
+    }
+
     /** 人工复核：通过/驳回 */
     public function review(Request $request, Batch $batch): JsonResponse
     {

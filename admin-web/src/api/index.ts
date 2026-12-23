@@ -7,6 +7,23 @@ export const authApi = {
   logout: () => http.post('/auth/logout'),
 }
 
+// 任务监控
+export const taskApi = {
+  list: (params = {}) => http.get('/admin/tasks', { params }),
+  retry: (id: number, data: any = {}) => http.post(`/admin/tasks/${id}/retry`, data),
+  replay: (id: number, data: any = {}) => http.post(`/admin/tasks/${id}/replay`, data),
+}
+
+// 操作审计
+export const auditApi = {
+  list: (params = {}) => http.get('/admin/audit-logs', { params }),
+}
+
+// 工作台用量与成本
+export const usageApi = {
+  summary: (days = 30) => http.get('/usage/summary', { params: { days } }),
+}
+
 // 运营看板与告警
 export const monitorApi = {
   dashboard: (hours = 24) => http.get('/admin/dashboard', { params: { hours } }),
@@ -32,6 +49,8 @@ export const aiApi = {
   presets: () => http.get('/ai/presets'),
   protocolTemplate: () => http.get('/ai/protocol-template'),
   showProvider: (id: number) => http.get(`/ai/providers/${id}`),
+  createCapability: (data: any) => http.post('/ai/capabilities', data),
+  deleteCapability: (id: number) => http.delete(`/ai/capabilities/${id}`),
 }
 
 // 组织与权限
@@ -112,6 +131,10 @@ export const batchApi = {
   results: (id: number) => http.get(`/batches/${id}/results`),
   retryFailed: (id: number) => http.post(`/batches/${id}/retry-failed`),
   review: (id: number, data: any) => http.post(`/batches/${id}/review`, data),
+  pause: (id: number) => http.post(`/batches/${id}/pause`),
+  resume: (id: number) => http.post(`/batches/${id}/resume`),
+  priority: (id: number, priority: number) => http.post(`/batches/${id}/priority`, { priority }),
+  assign: (id: number, data: any) => http.post(`/batches/${id}/assign`, data),
   downloadUrl: (id: number) => `/api/v1/batches/${id}/download`,
   imageRetouch: (imageId: number, data: any) => http.post(`/images/${imageId}/retouch`, data),
   imageReview: (imageId: number, data: any) => http.post(`/images/${imageId}/review`, data),

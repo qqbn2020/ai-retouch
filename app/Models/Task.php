@@ -12,7 +12,8 @@ class Task extends Model
         'ai_provider_id', 'model_id', 'params', 'status', 'retry_count',
         'max_retries', 'cost', 'duration_ms', 'error_message',
         'request_summary', 'response_summary', 'idempotency_key',
-        'webhook_event', 'queued_at', 'started_at', 'finished_at',
+        'webhook_event', 'client_request_id', 'replayed_from',
+        'queued_at', 'started_at', 'finished_at',
     ];
 
     protected function casts(): array

@@ -130,8 +130,13 @@ class BatchService
             return 0;
         }
 
+        if ($batch->paused_at) {
+            return 0; // 暂停中的批次不派发新 Job
+        }
+
         $images = $batch->images()->whereIn('status', ['pending', 'failed'])->get();
         $count = 0;
+        $queue = ((int) ($batch->priority ?? 100)) <= 20 ? 'retouch_high' : 'retouch';
 
         foreach ($images as $image) {
             $image->update(['status' => 'pending', 'error_message' => null]);
@@ -140,7 +145,7 @@ class BatchService
                 $batch->id,
                 $batch->capabilities,
                 $batch->params ?? [],
-            );
+            )->onQueue($queue);
             $count++;
         }
 
@@ -179,7 +184,7 @@ class BatchService
             $batch->id,
             $batch->capabilities,
             $batch->params ?? [],
-        );
+        )->onQueue(((int) ($batch->priority ?? 100)) <= 20 ? 'retouch_high' : 'retouch');
         $batch->update(['status' => BatchStatus::Processing->value]);
     }
 

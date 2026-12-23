@@ -34,6 +34,40 @@ class AiConfigController extends Controller
         ]);
     }
 
+    /** 新增能力字典项（新增能力通过后台配置即可接入路由与模型映射） */
+    public function storeCapability(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'code' => 'required|string|max:50|regex:/^[a-z0-9_]+$/|unique:ai_capabilities,code',
+            'name' => 'required|string|max:100',
+            'category' => 'sometimes|string|max:50',
+            'description' => 'sometimes|string|max:500|nullable',
+            'default_params' => 'sometimes|array',
+            'param_schema' => 'sometimes|array',
+            'sort_order' => 'sometimes|integer',
+            'status' => 'sometimes|in:active,inactive',
+        ]);
+
+        $capability = AiCapability::create($data + ['status' => 'active', 'sort_order' => 999]);
+
+        return response()->json(['data' => $capability, 'message' => '能力已新增'], 201);
+    }
+
+    /** 删除能力字典项（被模型映射或路由规则引用时拒绝删除，可先停用） */
+    public function destroyCapability(AiCapability $capability): JsonResponse
+    {
+        if (AiProviderCapability::where('capability_code', $capability->code)->exists()
+            || AiRoutingRule::where('capability_code', $capability->code)->exists()) {
+            return response()->json([
+                'message' => '该能力已被模型映射或路由规则引用，请先停用或删除相关配置',
+            ], 422);
+        }
+
+        $capability->delete();
+
+        return response()->json(['message' => '能力已删除']);
+    }
+
     public function updateCapability(Request $request, AiCapability $capability): JsonResponse
     {
         $data = $request->validate([

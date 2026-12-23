@@ -23,3 +23,19 @@ headers     = X-AIGC-Key / X-AIGC-Timestamp / X-AIGC-Nonce / X-AIGC-Signature
 
 Webhook 验签：`X-AIGC-Signature = HMAC_SHA256(webhook_secret, timestamp + raw_body)`，同样 5 分钟窗口。
 各 SDK 均提供 `verifyWebhook` 方法，接收端必须使用**原始报文**而非解析后的对象计算签名。
+
+## 已封装接口（四种语言方法名对照）
+
+| 能力 | PHP | Python | Node.js | Java |
+|---|---|---|---|---|
+| 能力字典 | `capabilities()` | `capabilities()` | `capabilities()` | `capabilities()` |
+| 上传图片 | `uploadImage($data)` | `upload_image(...)` | `uploadImage(body)` | `uploadImage(body)` |
+| 创建批次 | `createBatch(...)` | `create_batch(...)` | `createBatch(...)` | `createBatch(...)` |
+| 创建单任务 | `createTask(...)` | `create_task(...)` | `createTask(...)` | `createTask(...)` |
+| 取消任务 | `cancelTask($no)` | `cancel_task(no)` | `cancelTask(no)` | `cancelTask(no)` |
+| 批次进度 / 结果 | `batchProgress` / `batchResults` | `batch_progress` / `batch_results` | `batchProgress` / `batchResults` | `batchProgress` / `batchResults` |
+| 任务状态 | `task($no)` | `task(no)` | `task(no)` | `task(no)` |
+| 额度查询 | `quota()` | `quota()` | `quota()` | `quota()` |
+| 结果下载链接 | `resultDownload($id)` | `result_download(id)` | `resultDownload(id)` | `resultDownload(id)` |
+
+`createTask` 均支持幂等键参数（`X-AIGC-Idempotency-Key`），Python 为 `idempotency_key=`，Node.js 为 `options.idempotencyKey`，Java 为第三个参数，PHP 为第三个参数。Postman 集合内置全部接口与签名脚本，变量需配置 `base_url` / `app_key` / `app_secret`。

@@ -46,6 +46,30 @@ export class AiRetouchClient {
     return this.#request('GET', `/api/v1/open/v1/tasks/${encodeURIComponent(taskNo)}`);
   }
 
+  /** 上传图片资产（image_base64 或 image_url），返回 image_id */
+  uploadImage(body) {
+    return this.#request('POST', '/api/v1/open/v1/images', body);
+  }
+
+  /** 创建单张任务，可传 idempotencyKey 实现幂等 */
+  createTask(capability, options = {}) {
+    const { idempotencyKey, ...rest } = options;
+    const headers = idempotencyKey ? { 'X-AIGC-Idempotency-Key': idempotencyKey } : null;
+    return this.#request('POST', '/api/v1/open/v1/tasks', { capability, ...rest }, headers);
+  }
+
+  cancelTask(taskNo) {
+    return this.#request('POST', `/api/v1/open/v1/tasks/${encodeURIComponent(taskNo)}/cancel`);
+  }
+
+  quota() {
+    return this.#request('GET', '/api/v1/open/v1/quota');
+  }
+
+  resultDownload(imageId) {
+    return this.#request('GET', `/api/v1/open/v1/results/${encodeURIComponent(imageId)}/download`);
+  }
+
   /** Webhook 验签：X-AIGC-Signature = HMAC_SHA256(secret, timestamp + rawBody)，5 分钟窗口。 */
   verifyWebhook(rawBody, timestamp, signature) {
     const ts = Number(timestamp);
@@ -58,7 +82,7 @@ export class AiRetouchClient {
     return a.length === b.length && timingSafeEqual(a, b);
   }
 
-  async #request(method, path, body = null) {
+  async #request(method, path, body = null, extraHeaders = null) {
     const payload = body === null ? '' : JSON.stringify(body);
     const timestamp = String(Math.floor(Date.now() / 1000));
     const nonce = randomBytes(8).toString('hex');
@@ -79,6 +103,7 @@ export class AiRetouchClient {
           'X-AIGC-Signature': signature,
           'Content-Type': 'application/json',
           Accept: 'application/json',
+          ...(extraHeaders || {}),
         },
         body: method === 'GET' ? undefined : payload,
         signal: controller.signal,

@@ -61,6 +61,39 @@ class Client
         return $this->request('GET', '/api/v1/open/v1/tasks/'.rawurlencode($taskNo));
     }
 
+    /** 上传图片资产（image_base64 或 image_url），返回 image_id */
+    public function uploadImage(array $data): array
+    {
+        return $this->request('POST', '/api/v1/open/v1/images', $data);
+    }
+
+    /** 创建单张任务：$options 支持 image_url / image_id / params / scene */
+    public function createTask(string $capability, array $options = [], ?string $idempotencyKey = null): array
+    {
+        $body = array_merge(['capability' => $capability], $options);
+        $headers = $idempotencyKey ? ['X-AIGC-Idempotency-Key' => $idempotencyKey] : [];
+
+        return $this->request('POST', '/api/v1/open/v1/tasks', $body, $headers);
+    }
+
+    /** 取消排队中的任务 */
+    public function cancelTask(string $taskNo): array
+    {
+        return $this->request('POST', '/api/v1/open/v1/tasks/'.rawurlencode($taskNo).'/cancel');
+    }
+
+    /** 额度查询 */
+    public function quota(): array
+    {
+        return $this->request('GET', '/api/v1/open/v1/quota');
+    }
+
+    /** 获取成品图带签名的下载链接 */
+    public function resultDownload(int $imageId): array
+    {
+        return $this->request('GET', '/api/v1/open/v1/results/'.$imageId.'/download');
+    }
+
     /** 验签 Webhook 回调（第三方服务端收到推送后调用） */
     public function verifyWebhook(string $body, string $timestamp, string $signature): bool
     {
@@ -81,7 +114,7 @@ class Client
     private string $webhookSecret = '';
 
     /** 签名请求：HMAC-SHA256(method\npath\ntimestamp\nnonce\nbodyHash) */
-    private function request(string $method, string $path, ?array $body = null): array
+    private function request(string $method, string $path, ?array $body = null, array $extraHeaders = []): array
     {
         $payload = $body !== null ? json_encode($body, JSON_UNESCAPED_UNICODE) : '';
         $timestamp = (string) time();
@@ -92,14 +125,14 @@ class Client
 
         try {
             $response = $this->http->request($method, rtrim($this->baseUrl, '/').$path, [
-                'headers' => [
+                'headers' => array_merge([
                     'X-AIGC-Key' => $this->appKey,
                     'X-AIGC-Timestamp' => $timestamp,
                     'X-AIGC-Nonce' => $nonce,
                     'X-AIGC-Signature' => $signature,
                     'Content-Type' => 'application/json',
                     'Accept' => 'application/json',
-                ],
+                ], $extraHeaders),
                 'body' => $payload,
             ]);
 

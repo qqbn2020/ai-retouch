@@ -10,6 +10,12 @@ class Webhook extends Model
 {
     use SoftDeletes;
 
+    /** 可订阅的事件（与 WebhookDispatcher 派发点一致）。 */
+    public const EVENTS = [
+        'task.succeeded', 'task.failed', 'batch.completed',
+        'quota.low', 'payment.succeeded', 'monitor.alert',
+    ];
+
     protected $fillable = [
         'tenant_id', 'name', 'url', 'secret', 'events', 'status',
         'retry_times', 'last_triggered_at',

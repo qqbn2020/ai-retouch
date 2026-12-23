@@ -68,7 +68,7 @@ services:
     volumes:
       - app-storage:/var/www/storage/app
       - ./logs:/var/www/storage/logs
-    command: php artisan queue:work database --queue=retouch --tries=3 --timeout=300 --sleep=1
+    command: php artisan queue:work database --queue=retouch_high,retouch --tries=3 --timeout=300 --sleep=1
     depends_on: [app, mysql, redis]
     networks: [airetouch]
 

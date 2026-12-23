@@ -16,7 +16,7 @@ class Batch extends Model
         'preset_id', 'service_package_id', 'name', 'scene', 'capabilities', 'params', 'total_images',
         'success_images', 'failed_images', 'total_tasks', 'success_tasks', 'failed_tasks',
         'status', 'review_status', 'notes', 'operator_id', 'delivered_at',
-        'started_at', 'finished_at',
+        'started_at', 'finished_at', 'priority', 'paused_at', 'assigned_to',
     ];
 
     protected function casts(): array
@@ -27,6 +27,7 @@ class Batch extends Model
             'delivered_at' => 'datetime',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
+            'paused_at' => 'datetime',
         ];
     }
 

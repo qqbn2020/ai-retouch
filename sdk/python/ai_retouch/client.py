@@ -88,6 +88,45 @@ class AiRetouchClient:
     def task(self, task_no: str) -> dict:
         return self._request("GET", f"/api/v1/open/v1/tasks/{urllib.parse.quote(task_no, safe='')}")
 
+    def upload_image(self, *, image_base64: str | None = None, image_url: str | None = None,
+                     filename: str | None = None, sha256: str | None = None, **options: Any) -> dict:
+        """上传图片资产，返回 image_id（可在 create_task 中引用）。"""
+        body: dict[str, Any] = dict(options)
+        if image_base64 is not None:
+            body["image_base64"] = image_base64
+        if image_url is not None:
+            body["image_url"] = image_url
+        if filename is not None:
+            body["filename"] = filename
+        if sha256 is not None:
+            body["sha256"] = sha256
+        return self._request("POST", "/api/v1/open/v1/images", body)
+
+    def create_task(self, capability: str, *, image_id: int | None = None,
+                    image_url: str | None = None, params: dict | None = None,
+                    scene: str | None = None, idempotency_key: str | None = None,
+                    **options: Any) -> dict:
+        body: dict[str, Any] = {"capability": capability, **options}
+        if image_id is not None:
+            body["image_id"] = image_id
+        if image_url is not None:
+            body["image_url"] = image_url
+        if params is not None:
+            body["params"] = params
+        if scene is not None:
+            body["scene"] = scene
+        headers = {"X-AIGC-Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._request("POST", "/api/v1/open/v1/tasks", body, headers)
+
+    def cancel_task(self, task_no: str) -> dict:
+        return self._request("POST", f"/api/v1/open/v1/tasks/{urllib.parse.quote(task_no, safe='')}/cancel")
+
+    def quota(self) -> dict:
+        return self._request("GET", "/api/v1/open/v1/quota")
+
+    def result_download(self, image_id: int) -> dict:
+        return self._request("GET", f"/api/v1/open/v1/results/{image_id}/download")
+
     # ---------------- Webhook 验签 ----------------
 
     def verify_webhook(self, body: str | bytes, timestamp: str | int, signature: str) -> bool:
@@ -108,7 +147,8 @@ class AiRetouchClient:
 
     # ---------------- 签名请求 ----------------
 
-    def _request(self, method: str, path: str, body: dict | None = None) -> dict:
+    def _request(self, method: str, path: str, body: dict | None = None,
+                 extra_headers: dict | None = None) -> dict:
         payload = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8") if body is not None else b""
         timestamp = str(int(time.time()))
         nonce = secrets.token_hex(8)
@@ -127,6 +167,7 @@ class AiRetouchClient:
                 "X-AIGC-Signature": signature,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
+                **(extra_headers or {}),
             },
         )
 

@@ -9,6 +9,7 @@ use App\Services\CredentialService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /** 开放平台配置：AK/SK 客户端与 Webhook 订阅管理（运营后台） */
 class OpenPlatformController extends Controller
@@ -28,7 +29,7 @@ class OpenPlatformController extends Controller
         $data = $request->validate([
             'name' => 'required|string|max:100',
             'scopes' => 'sometimes|array',
-            'scopes.*' => 'string',
+            'scopes.*' => ['string', Rule::in(ApiClient::SCOPES)],
             'sandbox' => 'sometimes|boolean',
         ]);
 
@@ -78,7 +79,7 @@ class OpenPlatformController extends Controller
             'url' => 'required|url|max:500',
             'secret' => 'required|string|max:200',
             'events' => 'required|array|min:1',
-            'events.*' => 'string',
+            'events.*' => ['string', Rule::in(Webhook::EVENTS)],
         ]);
 
         $webhook = Webhook::create([
