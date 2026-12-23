@@ -35,4 +35,12 @@ return [
         ],
     ],
 
+    // 微信小程序授权登录与订阅消息
+    'wechat_mini' => [
+        'app_id' => env('WECHAT_MINI_APP_ID', ''),
+        'secret' => env('WECHAT_MINI_SECRET', ''),
+        'subscribe_template_id' => env('WECHAT_SUBSCRIBE_TEMPLATE_ID', ''),
+        'delivery_link_ttl_minutes' => (int) env('DELIVERY_LINK_TTL_MINUTES', 1440),
+    ],
+
 ];

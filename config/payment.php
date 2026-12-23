@@ -27,6 +27,8 @@ return [
             'app_id' => env('ALIPAY_APP_ID', ''),
             'private_key' => env('ALIPAY_PRIVATE_KEY', ''),
             'public_key' => env('ALIPAY_PUBLIC_KEY', ''),
+            'gateway_url' => env('ALIPAY_GATEWAY_URL', 'https://openapi.alipay.com/gateway.do'),
+            'return_url' => env('ALIPAY_RETURN_URL', ''),
             'notify_url' => env('ALIPAY_NOTIFY_URL', '/api/v1/pay/alipay/notify'),
         ],
         'sandbox' => [

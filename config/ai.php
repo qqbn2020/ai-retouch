@@ -20,6 +20,32 @@ return [
     ],
 
     /*
+     | AI 生成合成内容标识（显式水印 + 隐式元数据）。
+     | skip_hosts 用于联调环境跳过不可达的模拟结果地址。
+     */
+    'label' => [
+        'enabled' => (bool) env('AI_LABEL_ENABLED', true),
+        'font_path' => env('AI_LABEL_FONT_PATH'),
+        'skip_hosts' => array_filter(explode(',', (string) env('AI_LABEL_SKIP_HOSTS', 'mock.local'))),
+    ],
+
+    /*
+     | 租户额度与预算预警。quota=0 表示未分配套餐（不限额）。
+     */
+    'quota' => [
+        'enabled' => (bool) env('AI_QUOTA_ENABLED', true),
+        'warn_threshold' => (float) env('AI_QUOTA_WARN_THRESHOLD', 0.8),
+    ],
+
+    /*
+     | 长耗时异步任务轮询（供应商返回 processing 时由 PollAiTask 延迟重投）。
+     */
+    'poll' => [
+        'max_attempts' => (int) env('AI_POLL_MAX_ATTEMPTS', 60),
+        'delay_seconds' => (int) env('AI_POLL_DELAY_SECONDS', 5),
+    ],
+
+    /*
      | 批量流水线参数。
      | concurrent_per_batch: 单个批次同时处理的图片数上限（由队列 Job 内的闸门控制）。
      | dedup_scope: 图片去重范围，batch=批内去重，tenant=租户内全局去重。

@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\AdminComplianceController;
+use App\Http\Controllers\Api\AdminMonitorController;
 use App\Http\Controllers\Api\AiConfigController;
 use App\Http\Controllers\Api\AiProviderController;
 use App\Http\Controllers\Api\AuthController;
@@ -30,6 +32,9 @@ Route::prefix('v1')->group(function () {
     // 客户交付端鉴权（独立 guard）
     Route::post('/customer/auth/send-code', [CustomerAuthController::class, 'sendCode']);
     Route::post('/customer/auth/login', [CustomerAuthController::class, 'login']);
+    Route::post('/customer/auth/wechat', [CustomerAuthController::class, 'wechatLogin']);
+    // 成品图签名下载（链接带有效期）
+    Route::get('/customer/deliveries/{image}/download', [CustomerOrderController::class, 'signedDownload']);
     // 支付渠道回调（由渠道服务器调用，自身验签）
     Route::post('/pay/wechat/notify', [PaymentCallbackController::class, 'wechat']);
     Route::post('/pay/alipay/notify', [PaymentCallbackController::class, 'alipay']);
@@ -51,7 +56,9 @@ Route::prefix('v1')->group(function () {
         Route::post('/batches/{batch}/confirm', [CustomerOrderController::class, 'confirm']);
         Route::post('/batches/{batch}/revision', [CustomerOrderController::class, 'revision']);
         Route::post('/batches/{batch}/review', [CustomerOrderController::class, 'review']);
+        Route::post('/uploads', [CustomerOrderController::class, 'upload']);
         Route::get('/notifications', [CustomerOrderController::class, 'notifications']);
+        Route::get('/batches/{batch}/downloads', [CustomerOrderController::class, 'downloads']);
     });
 
     // 开放平台：AK/SK + HMAC 签名鉴权（M4）
@@ -136,6 +143,19 @@ Route::prefix('v1')->group(function () {
             Route::get('/open/webhooks', [OpenPlatformController::class, 'webhooks']);
             Route::post('/open/webhooks', [OpenPlatformController::class, 'createWebhook']);
             Route::get('/open/webhooks/{webhook}/deliveries', [OpenPlatformController::class, 'deliveries']);
+        });
+
+        // 运营监控与看板
+        Route::middleware('permission:report.view')->group(function () {
+            Route::get('/admin/dashboard', [AdminMonitorController::class, 'dashboard']);
+            Route::get('/admin/alerts', [AdminMonitorController::class, 'alerts']);
+            Route::post('/admin/alerts/check', [AdminMonitorController::class, 'checkAlerts']);
+        });
+
+        // AI 内容标识合规配置
+        Route::middleware('permission:ai.provider.manage')->group(function () {
+            Route::get('/admin/label-configs', [AdminComplianceController::class, 'index']);
+            Route::put('/admin/label-configs/{labelConfig}', [AdminComplianceController::class, 'update']);
         });
     });
 });

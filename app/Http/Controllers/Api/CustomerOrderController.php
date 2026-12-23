@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\Batch;
 use App\Models\Customer;
 use App\Models\Notification;
+use App\Models\Image;
 use App\Models\Order;
 use App\Models\Review;
 use App\Models\Revision;
 use App\Services\NoGenerator;
+use Illuminate\Support\Facades\Storage;
 use App\Services\Payment\PaymentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,6 +27,11 @@ class CustomerOrderController extends Controller
             'quantity' => 'required|integer|min:1|max:1000',
             'type' => 'sometimes|in:package,recharge,per_use',
             'remark' => 'sometimes|string|nullable',
+            'service' => 'sometimes|string|max:100|nullable',
+            'capabilities' => 'sometimes|array|max:20',
+            'capabilities.*' => 'string|max:50',
+            'images' => 'sometimes|array|max:100',
+            'images.*' => 'string|max:500',
         ]);
 
         /** @var Customer $customer */
@@ -41,7 +48,13 @@ class CustomerOrderController extends Controller
             'quantity' => $data['quantity'],
             'amount' => $amount,
             'status' => 'pending',
-            'snapshot' => ['unit_price' => $unitPrice, 'quantity' => $data['quantity']],
+            'snapshot' => [
+                'unit_price' => $unitPrice,
+                'quantity' => $data['quantity'],
+                'service' => $data['service'] ?? null,
+                'capabilities' => $data['capabilities'] ?? [],
+                'images' => $data['images'] ?? [],
+            ],
             'remark' => $data['remark'] ?? null,
         ]);
 
@@ -165,6 +178,70 @@ class CustomerOrderController extends Controller
                 ->orderByDesc('id')
                 ->paginate($request->integer('per_page', 20))
         );
+    }
+
+    /** 客户上传原图，返回存储路径供下单绑定 */
+    public function upload(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'file' => 'required|file|max:51200',
+        ]);
+        /** @var Customer $customer */
+        $customer = $request->user();
+        $file = $data['file'];
+        $hash = hash_file('sha256', $file->getRealPath());
+        $dir = 'customer-uploads/'.$customer->tenant_id.'/'.$customer->id;
+        $path = $file->storeAs($dir, $hash.'.'.$file->getClientOriginalExtension());
+
+        return response()->json(['path' => $path, 'url' => Storage::url($path)], 201);
+    }
+
+    /** 获取带有效期的成品下载链接 */
+    public function downloads(Request $request, Batch $batch): JsonResponse
+    {
+        $this->authorizeBatch($batch, $request);
+        $ttl = (int) config('services.wechat_mini.delivery_link_ttl_minutes', 1440);
+        $expires = now()->addMinutes($ttl)->getTimestamp();
+
+        $items = $batch->images()->where('status', 'succeeded')
+            ->whereNotNull('result_path')->orderBy('sort_order')->get()
+            ->map(fn (Image $image) => [
+                'id' => $image->id,
+                'name' => $image->original_name,
+                'download_url' => url('/api/v1/customer/deliveries/'.$image->id.'/download')
+                    .'?expires='.$expires.'&signature='.$this->downloadSignature($image->id, $expires),
+            ])->all();
+
+        return response()->json([
+            'expires_at' => now()->addMinutes($ttl)->toISOString(),
+            'items' => $items,
+        ]);
+    }
+
+    /** 校验签名与有效期后交付成品图 */
+    public function signedDownload(Request $request, Image $image)
+    {
+        $expires = (int) $request->integer('expires');
+        $signature = (string) $request->string('signature');
+
+        if ($expires < now()->getTimestamp() || ! hash_equals($this->downloadSignature($image->id, $expires), $signature)) {
+            abort(403, '下载链接无效或已过期');
+        }
+        if ($image->status !== 'succeeded' || empty($image->result_path)) {
+            abort(404, '成品图不存在');
+        }
+
+        $path = $image->result_path;
+        if (filter_var($path, FILTER_VALIDATE_URL)) {
+            return redirect()->away($path);
+        }
+
+        return Storage::download($path, $image->original_name ?: ('image-'.$image->id.'.png'));
+    }
+
+    private function downloadSignature(int $imageId, int $expires): string
+    {
+        return hash_hmac('sha256', "{$imageId}:{$expires}", (string) config('app.key'));
     }
 
     private function authorizeCustomer(Order $order, Request $request): void

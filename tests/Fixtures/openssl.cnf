@@ -1,0 +1,14 @@
+# 最小 OpenSSL 3 配置，供 PHPUnit 在缺少系统 openssl.cnf 的环境中使用
+[req]
+distinguished_name = dn
+
+[dn]
+
+[openssl_init]
+providers = provider_sect
+
+[provider_sect]
+default = default_sect
+
+[default_sect]
+activate = 1

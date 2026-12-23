@@ -8,6 +8,56 @@ namespace App\Services\Payment;
  */
 class SignatureVerifier
 {
+    /** 微信 JSAPI 小程序调起支付签名（appId\ntimeStamp\nnonceStr\npackage\n） */
+    public static function signWechatJsapi(
+        string $appId,
+        string $timestamp,
+        string $nonce,
+        string $package,
+        string $privateKey,
+    ): string {
+        $message = "{$appId}\n{$timestamp}\n{$nonce}\n{$package}\n";
+        $resource = openssl_pkey_get_private(self::resolvePrivateKey($privateKey));
+        if ($resource === false || openssl_sign($message, $sign, $resource, OPENSSL_ALGO_SHA256) !== true) {
+            throw new \RuntimeException('微信 JSAPI 支付签名失败，请检查商户私钥');
+        }
+
+        return base64_encode($sign);
+    }
+
+    /** 支付宝 RSA2 签名（公共参数按 key 升序拼接） */
+    public static function signAlipay(array $params, string $privateKey): string
+    {
+        unset($params['sign'], $params['sign_type']);
+        ksort($params);
+        $canonical = http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+
+        $resource = openssl_pkey_get_private(self::resolvePrivateKey($privateKey));
+        if ($resource === false || openssl_sign($canonical, $sign, $resource, OPENSSL_ALGO_SHA256) !== true) {
+            throw new \RuntimeException('支付宝 RSA2 签名失败，请检查应用私钥');
+        }
+
+        return base64_encode($sign);
+    }
+
+    /** 微信支付 V3 商户私钥签名（Authorization 头用） */
+    public static function signWechatV3(
+        string $method,
+        string $urlPath,
+        string $timestamp,
+        string $nonce,
+        string $body,
+        string $privateKey,
+    ): string {
+        $message = "{$method}\n{$urlPath}\n{$timestamp}\n{$nonce}\n{$body}\n";
+        $resource = openssl_pkey_get_private(self::resolvePrivateKey($privateKey));
+        if ($resource === false || openssl_sign($message, $sign, $resource, OPENSSL_ALGO_SHA256) !== true) {
+            throw new \RuntimeException('微信支付 V3 签名失败，请检查商户私钥');
+        }
+
+        return base64_encode($sign);
+    }
+
     /** 支付宝 RSA2 验签 */
     public static function verifyAlipay(array $payload, string $publicKey): bool
     {
@@ -76,6 +126,16 @@ class SignatureVerifier
         $decoded = json_decode($plain, true);
 
         return is_array($decoded) ? $decoded : null;
+    }
+
+    /** 支持内联 PEM 或本地密钥文件路径 */
+    public static function resolvePrivateKey(string $keyOrPath): string
+    {
+        if ($keyOrPath !== '' && ! str_contains($keyOrPath, '-----BEGIN') && is_file($keyOrPath)) {
+            return (string) file_get_contents($keyOrPath);
+        }
+
+        return self::formatKey($keyOrPath, true);
     }
 
     private static function formatKey(string $key, bool $private): string

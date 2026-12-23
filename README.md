@@ -8,20 +8,22 @@
 - **M2 ✅** AI 适配网关、Mock 供应商、路由与主备切换、调用治理、配置管理 API
 - **M3 ✅** 工作台与批量修图流水线（去重建批、链式修图、进度、复核、打包下载、失败重试）
 - **M4 ✅** 客户交付端、双渠道支付、开放平台 API 与 Webhook、UniApp 骨架、PHP SDK
-- **M5 ⏳** 合规标识、监控报表与上线
+- **M5 🔶** AI 显式/隐式标识、网关长任务轮询与额度、Scheduler/Webhook 补投/监控告警、运营后台与工作台 Web 前端、真实支付签名与 UniApp 功能补全已完成；内容审核、组织门店/套餐计费管理、多语言 SDK、压测与私有化部署仍待做
+- **待接入** 真实 AI 供应商适配器（需供应商接口文档，详见适配器接口文档）
 
 ## 技术栈
 
 | 层面 | 选型 |
 |---|---|
 | 后端框架 | Laravel 12（PHP ^8.2） |
-| 鉴权 | Sanctum（员工 Customer 双 guard）+ Spatie Permission（RBAC） |
-| 队列/缓存 | Database queue（并发闸门依赖 Redis 跨进程共享） |
+| 鉴权 | Sanctum（员工 / 客户双 guard + staff 身份兜底）+ Spatie Permission（RBAC） |
+| 队列/缓存 | Database queue + Scheduler 定时调度（并发闸门依赖 Redis 跨进程共享） |
 | 存储 | 本地文件系统 / 可替换为对象存储 |
-| 支付 | 微信支付 V3 + 支付宝 RSA2（含沙箱适配器） |
+| 支付 | 微信支付 V3（Native + JSAPI，RSA-SHA256 签名）+ 支付宝 RSA2 + 沙箱适配器 |
+| 合规 | GD 显式水印 + PNG tEXt / JPEG XMP 隐式元数据标识 |
 | 开放平台 | AK/SK + HMAC-SHA256 签名鉴权 + Webhook 签名投递 |
-| 客户端 | UniApp（Vue 3 + TypeScript + Vite，一套代码编译小程序与 H5） |
-| 测试 | PHPUnit / Laravel Test（内存 SQLite） |
+| 客户端 | 运营后台/工作台 Vue 3 + Element Plus + Vite；客户交付端 UniApp（小程序 + H5） |
+| 测试 | PHPUnit / Laravel Test（内存 SQLite，57 个测试） |
 
 ## 系统架构
 
@@ -47,22 +49,26 @@
 app/
 ├── Contracts/          # AiProviderAdapter、PaymentGateway 接口
 ├── Enums/              # 任务/批次状态、能力码、路由策略
-├── Events/             # BatchProgressUpdated（Webhook 预留）
+├── Console/Commands/   # Webhook 补投、供应商探活、指标汇总
+├── Events/             # BatchProgressUpdated
 ├── Http/
 │   ├── Controllers/Api/# 各端控制器
 │   └── Middleware/     # api.client 签名鉴权、staff 身份兜底
-├── Jobs/               # ProcessImagePipeline（链式修图）
+├── Jobs/               # ProcessImagePipeline、PollAiTask
 ├── Models/             # 24 个业务模型 + Concerns（租户隔离 trait）
 └── Services/
-    ├── Ai/             # 适配器工厂、Mock、路由、熔断、网关
+    ├── Ai/             # 适配器工厂、Mock、路由、熔断、网关、供应商并发
     ├── Batch/          # 批次服务、并发闸门
+    ├── Compliance/     # AI 内容标识（水印 + 元数据）
     ├── Payment/        # 微信/支付宝/沙箱适配器、签名验签、支付编排
-    └── ...             # 凭证加密、单号生成、Webhook 分发
-client/uni-app/         # UniApp 小程序 + H5 骨架
+    └── ...             # 额度、监控、凭证加密、单号、Webhook 分发
+admin-web/              # 运营后台 + 工作台（Vue 3 + Element Plus）
+client/uni-app/         # 客户交付端（小程序 + H5）
 docs/                   # 各阶段交付文档
 sdk/php/                # 开放平台 PHP SDK
 database/migrations/    # 31 个迁移
-tests/Feature/          # 功能测试
+routes/console.php      # 定时调度
+tests/Feature/          # 12 个功能测试文件
 ```
 
 ## 快速启动
@@ -86,7 +92,9 @@ Seeder 会初始化 15 项修图能力、Mock 联调供应商及默认路由规�
 php artisan test
 ```
 
-当前 35 个测试全部通过（137 断言），涵盖网关治理、批量流水线、支付回调幂等与验签、开放平台签名鉴权、客户 token 隔离。
+当前 57 个测试全部通过（241 断言），涵盖 AI 标识、网关治理与长任务轮询、额度与并发、调度与告警、批量流水线、支付回调幂等与真实签名验签、开放平台签名鉴权、客户 token 隔离、微信授权登录与签名下载。
+
+Windows 本机若 `php artisan test` 因 OpenSSL 熵源不可用跳过 3 个支付签名测试，改用 `vendor/bin/phpunit` 独立进程即可全量通过（详见 docs/M5-合规监控与交付说明.md）。
 
 ## 核心 API
 
@@ -131,11 +139,15 @@ php artisan test
 |---|---|---|
 | POST | `/customer/auth/send-code` | 发送验证码 |
 | POST | `/customer/auth/login` | 客户登录 |
-| GET/POST | `/customer/orders` | 订单列表 / 下单 |
-| POST | `/customer/orders/{order}/pay` | 发起支付 |
+| POST | `/customer/auth/wechat` | 微信小程序授权登录 + 手机号绑定 |
+| POST | `/customer/uploads` | 上传原图 |
+| GET/POST | `/customer/orders` | 订单列表 / 下单（可带服务、能力、图片） |
+| POST | `/customer/orders/{order}/pay` | 发起支付（带 openid 走 JSAPI） |
 | POST | `/customer/batches/{batch}/confirm` | 确认收图 |
 | POST | `/customer/batches/{batch}/revision` | 申请返修 |
 | POST | `/customer/batches/{batch}/review` | 评价 |
+| GET | `/customer/batches/{batch}/downloads` | 带有效期的成品下载链接 |
+| GET | `/customer/deliveries/{image}/download` | 签名下载成品图（公开、限时） |
 | GET | `/customer/notifications` | 通知列表 |
 
 **支付回调**
@@ -156,9 +168,17 @@ php artisan test
 | GET | `/open/v1/batches/{no}/results` | 结果列表 |
 | GET | `/open/v1/tasks/{no}` | 任务详情 |
 
+**运营监控与合规配置（员工）**
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/admin/dashboard` | 看板指标快照 |
+| GET/POST | `/admin/alerts`、`/admin/alerts/check` | 告警列表 / 手动检查 |
+| GET/PUT | `/admin/label-configs`、`/admin/label-configs/{id}` | AI 标识配置 |
+
 ## 合规说明
 
-系统已预留 AI 生成合成内容标识配置（`label_configs` 表，显式 + 隐式标识），完整落地与内容审核在 M5 阶段实现。商用需遵守《人工智能生成合成内容标识办法》（2025-09-01 施行）：在输出图片添加显式标识、在文件元数据写入隐式标识；同时注意肖像权与个人信息保护，证件照能力严禁用于伪造证件。
+已按《人工智能生成合成内容标识办法》（2025-09-01 施行）落地双重标识：成品图由 `AiContentLabeler` 添加显式文字水印，并在 PNG `tEXt` / JPEG `APP1 XMP` 写入隐式元数据（属性、服务提供者编码、内容编号）；配置可在运营后台调整，更新留审计日志。内容审核模块尚未实现。同时注意肖像权与个人信息保护，证件照能力严禁用于伪造证件。
 
 ## 生产部署
 
@@ -167,9 +187,12 @@ php artisan test
 ```bash
 CACHE_STORE=redis QUEUE_CONNECTION=database \
 php artisan queue:work database --queue=retouch --tries=3 --timeout=300
+
+# 系统 cron：* * * * * php artisan schedule:run
+# 运营后台：cd admin-web && npm install && npm run build
 ```
 
-上线前还需：关闭支付沙箱并配置商户密钥、接入短信服务、配置小程序 appid、修改默认管理员密码。微信/支付宝适配器为生产接入骨架（签名验签工具已实现，真实商户 API 调用处标注 TODO，按手册补齐配置即可启用）。
+上线前还需：关闭支付沙箱并配置商户密钥、接入短信服务、配置小程序 appid 与订阅消息模板、配置 `AI_LABEL_FONT_PATH` 中文字体、`FILESYSTEM_DISK` 换成公网可访问的对象存储、修改默认管理员密码。微信 V3（Native/JSAPI）与支付宝 RSA2 的真实下单与签名验签均已实现，配置好商户参数即可启用；真实 AI 供应商适配器仍需按接口文档开发。
 
 ## 文档
 
@@ -180,3 +203,4 @@ php artisan queue:work database --queue=retouch --tries=3 --timeout=300
 - [M3 工作台操作手册](docs/M3-工作台操作手册.md)
 - [M4 开放平台开发者文档](docs/M4-开放平台开发者文档.md)
 - [M4 客户交付端与支付手册](docs/M4-客户交付端与支付手册.md)
+- [M5 合规监控与交付说明](docs/M5-合规监控与交付说明.md)

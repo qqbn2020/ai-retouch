@@ -3,17 +3,18 @@
 namespace App\Services\Ai;
 
 use App\Enums\TaskStatus;
+use App\Jobs\PollAiTask;
 use App\Models\AiProvider;
 use App\Models\Task;
 use App\Models\UsageLog;
 use App\Services\NoGenerator;
-use Illuminate\Support\Facades\DB;
+use App\Services\QuotaService;
 use Illuminate\Support\Facades\RateLimiter;
 use Throwable;
 
 /**
  * AI 网关：业务层唯一调用入口。
- * 负责候选路由 → 限流 → 熔断 → 重试 → 主备切换 → 降级 → 成本记账 → 状态落库。
+ * 负责 额度 → 路由 → 熔断 → 限流 → 并发 → 重试 → 主备 → 异步轮询 → 降级 → 记账 → 状态落库。
  */
 class AiGateway
 {
@@ -21,6 +22,8 @@ class AiGateway
         private readonly RoutingService $routing,
         private readonly AdapterFactory $adapters,
         private readonly CircuitBreaker $breaker,
+        private readonly AiProviderConcurrency $concurrency,
+        private readonly QuotaService $quotas,
     ) {}
 
     /**
@@ -50,6 +53,10 @@ class AiGateway
         ]);
 
         $task->update(['status' => TaskStatus::Queued->value]);
+
+        if (! $this->quotas->check($tenantId)) {
+            return $this->degrade($task, '租户额度已用尽或已停用', $tenantId);
+        }
 
         $candidates = $this->routing->candidates(
             $capabilityCode,
@@ -87,27 +94,19 @@ class AiGateway
                 'model_id' => $mapping->model_id,
             ]);
 
-            $result = $this->attemptWithRetry($task, $provider, $mapping, $capabilityCode, $imageUrl, $params, $breakerKey, $lastError);
+            $result = $this->attemptWithRetry(
+                $task, $provider, $mapping, $capabilityCode, $imageUrl, $params, $breakerKey, $context, $lastError,
+            );
 
             if ($result !== null) {
-                $durationMs = (int) ((microtime(true) - $startedAt) * 1000);
-                $task->update([
-                    'status' => TaskStatus::Succeeded->value,
-                    'duration_ms' => $durationMs,
-                    'cost' => $mapping->unit_price,
-                    'response_summary' => ['result_url' => $result['result_url'] ?? null],
-                    'started_at' => $task->created_at,
-                    'finished_at' => now(),
-                ]);
+                // 供应商返回 processing：已派发 PollAiTask，任务保持处理中
+                if (($result['status'] ?? '') === 'processing' && ! empty($result['poll_job_dispatched'])) {
+                    $task->update(['status' => TaskStatus::Processing->value]);
 
-                if (! empty($context['image_id'])) {
-                    \App\Models\Image::where('id', $context['image_id'])->update([
-                        'result_path' => $result['result_url'] ?? null,
-                        'status' => 'succeeded',
-                    ]);
+                    return $task->refresh();
                 }
 
-                $this->recordUsage($task, $tenantId, $context, $mapping, $durationMs, true);
+                $this->finalizeSuccess($task, $result, $context, $mapping, $startedAt);
 
                 return $task->refresh();
             }
@@ -116,9 +115,7 @@ class AiGateway
         return $this->degrade($task, $lastError ?: '所有候选供应商均失败', $tenantId);
     }
 
-    /**
-     * 对单个候选执行重试，成功返回结果数组，失败返回 null。
-     */
+    /** 对单个候选执行重试，成功返回结果数组，失败返回 null。 */
     private function attemptWithRetry(
         Task $task,
         AiProvider $provider,
@@ -127,44 +124,104 @@ class AiGateway
         string $imageUrl,
         array $params,
         string $breakerKey,
+        array $context,
         string &$lastError,
     ): ?array {
-        $maxAttempts = 1 + (int) ($provider->retry_times ?? config('ai.gateway.default_retry_times', 2));
-        $mergedParams = array_merge($mapping->params ?? [], $params);
+        if (! $this->concurrency->acquire($provider)) {
+            $lastError = "供应商 {$provider->name} 并发已满";
 
-        for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
-            try {
-                $task->update([
-                    'status' => $attempt > 1 ? TaskStatus::Retrying->value : TaskStatus::Processing->value,
-                    'retry_count' => $attempt - 1,
-                ]);
-
-                $adapter = $this->adapters->make($provider);
-                $submitted = $adapter->submit(
-                    $capabilityCode,
-                    $imageUrl,
-                    $mergedParams,
-                    $task->idempotency_key,
-                );
-
-                $result = $adapter->query($submitted['task_id']);
-
-                $this->breaker->recordSuccess($breakerKey);
-
-                return $result;
-            } catch (Throwable $e) {
-                $lastError = $e->getMessage();
-                $this->breaker->recordFailure($breakerKey, (int) $provider->circuit_breaker_threshold);
-
-                if ($attempt < $maxAttempts) {
-                    usleep((int) config('ai.gateway.retry_backoff_ms', 500) * 1000 * $attempt);
-                }
-            }
+            return null;
         }
 
-        $task->update(['status' => TaskStatus::Failed->value, 'error_message' => $lastError]);
+        $maxAttempts = 1 + (int) ($provider->retry_times ?? config('ai.gateway.default_retry_times', 2));
+        $mergedParams = array_merge($mapping->params ?? [], $params);
+        $slotReleased = false;
 
-        return null;
+        try {
+            for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
+                try {
+                    $task->update([
+                        'status' => $attempt > 1 ? TaskStatus::Retrying->value : TaskStatus::Processing->value,
+                        'retry_count' => $attempt - 1,
+                    ]);
+
+                    $adapter = $this->adapters->make($provider);
+                    $submitted = $adapter->submit(
+                        $capabilityCode,
+                        $imageUrl,
+                        $mergedParams,
+                        $task->idempotency_key,
+                    );
+
+                    $result = $adapter->query($submitted['task_id']);
+
+                    $this->breaker->recordSuccess($breakerKey);
+
+                    // 异步任务：交给 PollAiTask 延迟轮询，槽位在轮询终态释放
+                    if (($result['status'] ?? '') === 'processing') {
+                        PollAiTask::dispatch(
+                            $task->id,
+                            $provider->id,
+                            $submitted['task_id'],
+                            $capabilityCode,
+                            $imageUrl,
+                            $mergedParams,
+                            $context,
+                        );
+                        $slotReleased = true;
+
+                        return ['status' => 'processing', 'poll_job_dispatched' => true];
+                    }
+
+                    $this->concurrency->release($provider);
+                    $slotReleased = true;
+
+                    return $result;
+                } catch (Throwable $e) {
+                    $lastError = $e->getMessage();
+                    $this->breaker->recordFailure($breakerKey, (int) $provider->circuit_breaker_threshold);
+
+                    if ($attempt < $maxAttempts) {
+                        usleep((int) config('ai.gateway.retry_backoff_ms', 500) * 1000 * $attempt);
+                    }
+                }
+            }
+
+            $task->update(['status' => TaskStatus::Failed->value, 'error_message' => $lastError]);
+
+            return null;
+        } finally {
+            if (! $slotReleased) {
+                $this->concurrency->release($provider);
+            }
+        }
+    }
+
+    /** 成功落库（同步与异步轮询共用） */
+    public function finalizeSuccess(Task $task, array $result, array $context, $mapping, float $startedAt): void
+    {
+        $durationMs = (int) ((microtime(true) - $startedAt) * 1000);
+        $tenantId = (int) ($context['tenant_id'] ?? $task->tenant_id);
+
+        $task->update([
+            'status' => TaskStatus::Succeeded->value,
+            'duration_ms' => $durationMs,
+            'cost' => $mapping->unit_price,
+            'response_summary' => ['result_url' => $result['result_url'] ?? null],
+            'error_message' => null,
+            'started_at' => $task->created_at,
+            'finished_at' => now(),
+        ]);
+
+        if (! empty($context['image_id'])) {
+            \App\Models\Image::where('id', $context['image_id'])->update([
+                'result_path' => $result['result_url'] ?? null,
+                'status' => 'succeeded',
+            ]);
+        }
+
+        $this->recordUsage($task, $tenantId, $context, $mapping, $durationMs, true);
+        $this->quotas->consume($tenantId);
     }
 
     private function acquireRateLimit(AiProvider $provider): bool
@@ -191,7 +248,7 @@ class AiGateway
         ]);
     }
 
-    private function degrade(Task $task, string $reason, int $tenantId): Task
+    public function degrade(Task $task, string $reason, int $tenantId): Task
     {
         $action = $this->routing->fallbackAction($task->capability_code, $tenantId);
 

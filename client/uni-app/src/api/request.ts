@@ -22,6 +22,31 @@ export interface ApiResponse<T = any> {
   [key: string]: any
 }
 
+/** 文件上传：自动携带客户 token */
+export function uploadFile<T = any>(path: string, filePath: string, name = 'file'): Promise<T> {
+  return new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url: `${BASE_URL}${path}`,
+      filePath,
+      name,
+      header: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
+      success: (res: any) => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          resolve(JSON.parse(res.data) as T)
+        } else {
+          const msg = JSON.parse(res.data || '{}')?.message || '上传失败'
+          uni.showToast({ icon: 'none', title: msg })
+          reject(res)
+        }
+      },
+      fail: (err: any) => {
+        uni.showToast({ icon: 'none', title: '上传失败' })
+        reject(err)
+      },
+    })
+  })
+}
+
 export function request<T = any>(
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,

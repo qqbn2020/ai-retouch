@@ -16,6 +16,23 @@ onMounted(async () => {
   }
 })
 
+async function subscribe() {
+  const ok = await api.subscribeMessage()
+  uni.showToast({ icon: 'none', title: ok ? '已订阅消息通知' : '订阅未开启' })
+}
+
+function contactService() {
+  uni.showModal({
+    title: '联系客服',
+    content: '请在工作时间联系门店客服，或拨打门店预留电话。',
+    showCancel: false,
+  })
+}
+
+function coupons() {
+  uni.showToast({ icon: 'none', title: '优惠券功能将在运营后台开放' })
+}
+
 function logout() {
   api.logout()
   clearToken()
@@ -32,6 +49,13 @@ function logout() {
         <view class="phone">{{ profile?.phone }}</view>
       </view>
     </view>
+
+    <view class="menu">
+      <view class="item" @tap="subscribe"><text>消息通知订阅</text><text class="arrow">›</text></view>
+      <view class="item" @tap="coupons"><text>我的优惠券</text><text class="arrow">›</text></view>
+      <view class="item" @tap="contactService"><text>联系客服</text><text class="arrow">›</text></view>
+    </view>
+
     <view class="section-title">消息通知</view>
     <view v-if="notifications.length === 0" class="empty">暂无通知</view>
     <view v-for="n in notifications" :key="n.id" class="notice">
@@ -48,6 +72,9 @@ function logout() {
 .avatar { width: 96rpx; height: 96rpx; border-radius: 50%; background: #e64340; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 40rpx; }
 .name { font-size: 32rpx; font-weight: 600; }
 .phone { font-size: 26rpx; color: #999; margin-top: 8rpx; }
+.menu { background: #fff; border-radius: 16rpx; margin-top: 24rpx; }
+.item { display: flex; justify-content: space-between; padding: 28rpx; font-size: 28rpx; border-bottom: 1rpx solid #f2f2f2; }
+.arrow { color: #bbb; }
 .section-title { font-size: 28rpx; font-weight: 600; margin: 32rpx 0 16rpx; }
 .notice { background: #fff; border-radius: 12rpx; padding: 24rpx; margin-bottom: 16rpx; }
 .notice-title { font-size: 28rpx; }

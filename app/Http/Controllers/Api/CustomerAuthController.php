@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -71,6 +72,73 @@ class CustomerAuthController extends Controller
         }
 
         $customer->forceFill(['last_login_at' => now()])->save();
+
+        return $this->issueToken($customer);
+    }
+
+    /** 微信小程序授权登录 + 手机号绑定（code2session） */
+    public function wechatLogin(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'code' => 'required|string|max:128',
+            'phone' => 'required|string|max:30',
+            'sms_code' => 'required|string|size:6',
+            'tenant_id' => 'required|integer|exists:tenants,id',
+            'nickname' => 'sometimes|string|max:100',
+            'avatar' => 'sometimes|string|max:500',
+        ]);
+
+        $key = "customer:code:{$data['tenant_id']}:{$data['phone']}";
+        $expected = Cache::get($key);
+        if (! $expected || ! hash_equals($expected, $data['sms_code'])) {
+            throw ValidationException::withMessages(['sms_code' => ['验证码错误或已过期']]);
+        }
+        Cache::forget($key);
+
+        $appId = (string) config('services.wechat_mini.app_id', '');
+        $secret = (string) config('services.wechat_mini.secret', '');
+        if ($appId === '' || $secret === '') {
+            throw ValidationException::withMessages(['code' => ['微信小程序 appid/secret 未配置']]);
+        }
+
+        $response = Http::timeout(8)->get('https://api.weixin.qq.com/sns/jscode2session', [
+            'appid' => $appId,
+            'secret' => $secret,
+            'js_code' => $data['code'],
+            'grant_type' => 'authorization_code',
+        ]);
+        $openid = $response->json('openid');
+        if (! is_string($openid) || $openid === '') {
+            throw ValidationException::withMessages(['code' => ['微信授权失败：'.($response->json('errmsg') ?: '未知错误')]]);
+        }
+
+        $existing = Customer::where('tenant_id', $data['tenant_id'])
+            ->where('phone', $data['phone'])->first();
+        $customer = Customer::firstOrNew([
+            'tenant_id' => $data['tenant_id'],
+            'openid' => $openid,
+        ]);
+
+        if ($existing && $existing->id !== $customer->id) {
+            $customer = $existing;
+        }
+        $customer->fill([
+            'phone' => $data['phone'],
+            'openid' => $openid,
+            'unionid' => $response->json('unionid'),
+            'avatar' => $data['avatar'] ?? $customer->avatar,
+            'name' => $data['nickname'] ?? $customer->name ?? ('客户'.$data['phone']),
+            'password' => $customer->password ?: Hash::make(bin2hex(random_bytes(16))),
+            'status' => 'active',
+            'last_login_at' => now(),
+        ]);
+        $customer->save();
+
+        return $this->issueToken($customer);
+    }
+
+    private function issueToken(Customer $customer): JsonResponse
+    {
         $customer->tokens()->delete();
         $token = $customer->createToken('customer-app')->plainTextToken;
 
@@ -81,6 +149,8 @@ class CustomerAuthController extends Controller
                 'id' => $customer->id,
                 'name' => $customer->name,
                 'phone' => $customer->phone,
+                'openid' => $customer->openid,
+                'avatar' => $customer->avatar,
                 'tenant_id' => $customer->tenant_id,
             ],
         ]);

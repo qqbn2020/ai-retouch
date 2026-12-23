@@ -5,14 +5,12 @@ namespace App\Services\Payment;
 use App\Contracts\PaymentGateway;
 use App\Models\Order;
 use App\Services\NoGenerator;
+use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 /**
- * 支付宝电脑网站/当面付适配器骨架。
- * 生产接入步骤：
- *  1. 配置 ALIPAY_APP_ID / 应用私钥 / 支付宝公钥
- *  2. 在 buildBizContent 中补充 return_url 与业务参数
- *  3. 使用 SDK 或 Http 调用 alipay.trade.precreate
+ * 支付宝当面付适配器（alipay.trade.precreate，RSA2 签名）。
+ * 生产接入步骤：配置 ALIPAY_APP_ID / ALIPAY_PRIVATE_KEY / ALIPAY_PUBLIC_KEY 与回调地址。
  * 沙箱模式下不会走本适配器。
  */
 class AlipayGateway implements PaymentGateway
@@ -36,17 +34,38 @@ class AlipayGateway implements PaymentGateway
             'subject' => 'AI修图订单 '.$order->order_no,
         ];
 
-        // 生产环境：构造公共参数 + 应用私钥 RSA2 签名，POST 到支付宝网关
-        // $params = $this->buildParams('alipay.trade.precreate', $bizContent);
-        // $response = Http::asForm()->post('https://openapi.alipay.com/gateway.do', $params);
+        $params = [
+            'app_id' => $config['app_id'],
+            'method' => 'alipay.trade.precreate',
+            'format' => 'JSON',
+            'charset' => 'utf-8',
+            'sign_type' => 'RSA2',
+            'timestamp' => date('Y-m-d H:i:s'),
+            'version' => '1.0',
+            'notify_url' => url($config['notify_url']),
+            'biz_content' => json_encode($bizContent, JSON_UNESCAPED_UNICODE),
+        ];
+        if (! empty($config['return_url'])) {
+            $params['return_url'] = $config['return_url'];
+        }
+        $params['sign'] = SignatureVerifier::signAlipay($params, (string) $config['private_key']);
+
+        $response = Http::asForm()->timeout(15)->post($config['gateway_url'], $params);
+        if (! $response->successful()) {
+            throw new RuntimeException('支付宝下单请求失败：HTTP '.$response->status());
+        }
+
+        $result = $response->json('alipay_trade_precreate_response');
+        if (($result['code'] ?? '') !== '10000') {
+            throw new RuntimeException('支付宝下单失败：'.($result['msg'] ?? $response->body()));
+        }
 
         return [
             'pay_params' => [
                 'mode' => 'alipay_precreate',
                 'app_id' => $config['app_id'],
                 'out_trade_no' => $paymentNo,
-                'qr_code' => "https://openapi.alipay.com/gateway.do?out_trade_no={$paymentNo}",
-                '_biz_content' => $bizContent,
+                'qr_code' => $result['qr_code'] ?? null,
             ],
             'payment_no' => $paymentNo,
             'trade_no' => null,

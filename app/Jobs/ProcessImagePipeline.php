@@ -7,6 +7,7 @@ use App\Models\Image;
 use App\Services\Ai\AiGateway;
 use App\Services\Batch\BatchConcurrency;
 use App\Services\Batch\BatchService;
+use App\Services\Compliance\AiContentLabeler;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -42,7 +43,10 @@ class ProcessImagePipeline implements ShouldQueue
         AiGateway $gateway,
         BatchService $batches,
         BatchConcurrency $concurrency,
+        ?AiContentLabeler $labeler = null,
     ): void {
+        $labeler ??= app(AiContentLabeler::class);
+
         // 并发闸门：超限则延迟重投，避免打爆下游供应商。
         if (! $concurrency->acquire($this->batchId)) {
             $this->release(10);
@@ -61,6 +65,7 @@ class ProcessImagePipeline implements ShouldQueue
 
             $inputUrl = $image->original_path;
             $lastResult = null;
+            $task = null;
 
             foreach ($this->capabilities as $capability) {
                 $task = $gateway->execute($capability, $inputUrl, $this->params, [
@@ -81,9 +86,16 @@ class ProcessImagePipeline implements ShouldQueue
                 $inputUrl = $lastResult;
             }
 
+            // 合规标识只在最终结果上打一次（不污染链式能力中间结果）
+            $labeledPath = $labeler->label($lastResult, $image->tenant_id, [
+                'content_id' => 'image-'.$image->id,
+                'provider_code' => $task?->ai_provider_id ? 'provider-'.$task->ai_provider_id : null,
+                'task_no' => $task?->task_no,
+            ]);
+
             $image->update([
                 'status' => 'succeeded',
-                'result_path' => $lastResult,
+                'result_path' => $labeledPath,
                 'finished_at' => now(),
             ]);
         } catch (Throwable $e) {

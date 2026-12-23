@@ -12,8 +12,9 @@
 /.vscode
 /.zed
 /auth.json
-/node_modules
+node_modules/
 /public/build
+dist/
 /public/hot
 /public/storage
 /storage/*.key

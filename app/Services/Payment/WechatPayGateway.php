@@ -9,11 +9,9 @@ use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 /**
- * 微信支付 V3 适配器骨架。
- * 生产接入步骤：
- *  1. 配置 WECHAT_PAY_MCH_ID / APP_ID / API_V3_KEY / 商户私钥与平台证书公钥
- *  2. 实现 buildAuthHeaders 的私钥签名（当前预留）
- *  3. 配置回调地址与平台证书 serial_no
+ * 微信支付 V3 Native 适配器（商户私钥 RSA-SHA256 签名 + 回调验签解密）。
+ * 生产接入步骤：配置 WECHAT_PAY_MCH_ID / APP_ID / API_V3_KEY /
+ * WECHAT_PAY_MERCHANT_PRIVATE_KEY / WECHAT_PAY_PLATFORM_PUBLIC_KEY / WECHAT_PAY_SERIAL_NO。
  * 沙箱模式下不会走本适配器。
  */
 class WechatPayGateway implements PaymentGateway
@@ -32,19 +30,57 @@ class WechatPayGateway implements PaymentGateway
 
         $paymentNo = NoGenerator::paymentNo();
 
-        // Native 下单：真实环境调用微信支付 v3 /v3/pay/transactions/native
-        $response = Http::withHeaders($this->buildAuthHeaders('POST', "/v3/pay/transactions/native"))
-            ->post('https://api.mch.weixin.qq.com/v3/pay/transactions/native', [
-                'appid' => $config['app_id'],
-                'mchid' => $config['mch_id'],
-                'description' => 'AI修图订单 '.$order->order_no,
-                'out_trade_no' => $paymentNo,
-                'notify_url' => url($config['notify_url']),
-                'amount' => ['total' => (int) round($order->amount * 100), 'currency' => 'CNY'],
-            ]);
+        // 小程序传 openid 走 JSAPI，其余走 Native 扫码
+        $openid = $options['openid'] ?? null;
+        $jsapi = is_string($openid) && $openid !== '';
+        $path = $jsapi ? '/v3/pay/transactions/jsapi' : '/v3/pay/transactions/native';
+
+        $payload = [
+            'appid' => $config['app_id'],
+            'mchid' => $config['mch_id'],
+            'description' => 'AI修图订单 '.$order->order_no,
+            'out_trade_no' => $paymentNo,
+            'notify_url' => url($config['notify_url']),
+            'amount' => ['total' => (int) round($order->amount * 100), 'currency' => 'CNY'],
+        ];
+        if ($jsapi) {
+            $payload['payer'] = ['openid' => $openid];
+        }
+
+        $body = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $response = Http::withHeaders($this->buildAuthHeaders('POST', $path, $body))
+            ->withBody($body, 'application/json')
+            ->post('https://api.mch.weixin.qq.com'.$path);
 
         if (! $response->successful()) {
             throw new RuntimeException('微信支付下单失败：'.$response->body());
+        }
+
+        if ($jsapi) {
+            $timestamp = (string) time();
+            $nonce = bin2hex(random_bytes(8));
+            $package = 'prepay_id='.$response->json('prepay_id');
+            $paySign = SignatureVerifier::signWechatJsapi(
+                (string) $config['app_id'],
+                $timestamp,
+                $nonce,
+                $package,
+                (string) config('payment.channels.wechat.merchant_private_key', ''),
+            );
+
+            return [
+                'pay_params' => [
+                    'mode' => 'wechat_jsapi',
+                    'appId' => $config['app_id'],
+                    'timeStamp' => $timestamp,
+                    'nonceStr' => $nonce,
+                    'package' => $package,
+                    'signType' => 'RSA',
+                    'paySign' => $paySign,
+                ],
+                'payment_no' => $paymentNo,
+                'trade_no' => null,
+            ];
         }
 
         return [
@@ -87,17 +123,16 @@ class WechatPayGateway implements PaymentGateway
         ];
     }
 
-    /** 构造微信支付 v3 Authorization 头（生产需补充商户私钥 RSA-SHA256 签名） */
-    private function buildAuthHeaders(string $method, string $urlPath): array
+    /** 构造微信支付 v3 Authorization 头（商户私钥 RSA-SHA256 签名） */
+    private function buildAuthHeaders(string $method, string $urlPath, string $body = ''): array
     {
         $mchId = config('payment.channels.wechat.mch_id');
         $serial = config('payment.channels.wechat.serial_no', '');
-        $timestamp = time();
+        $privateKey = (string) config('payment.channels.wechat.merchant_private_key', '');
+        $timestamp = (string) time();
         $nonce = bin2hex(random_bytes(8));
-        $message = "{$method}\n{$urlPath}\n{$timestamp}\n{$nonce}\n\n";
 
-        // 生产环境：openssl_sign($message, $sign, $merchantPrivateKey, OPENSSL_ALGO_SHA256)
-        $signature = '';
+        $signature = SignatureVerifier::signWechatV3($method, $urlPath, $timestamp, $nonce, $body, $privateKey);
 
         return [
             'Accept' => 'application/json',
