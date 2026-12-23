@@ -176,6 +176,7 @@ php artisan queue:work database --queue=retouch --tries=3 --timeout=300
 - [M1 交付说明](README-M1.md)
 - [数据库设计](docs/数据库设计.md)
 - [M2 配置操作手册](docs/M2-配置操作手册.md)
+- [AI 供应商适配器接口文档](docs/AI供应商适配器接口文档.md)
 - [M3 工作台操作手册](docs/M3-工作台操作手册.md)
 - [M4 开放平台开发者文档](docs/M4-开放平台开发者文档.md)
 - [M4 客户交付端与支付手册](docs/M4-客户交付端与支付手册.md)
